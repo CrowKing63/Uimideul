@@ -1,0 +1,100 @@
+# 의미들
+
+Windows에서 어떤 앱에서든 텍스트를 선택하면 의미·정의·유의어를 팝업으로 보여주는 로컬 사전 앱 (국어사전 + 한영사전 + 동의어 — 한↔한 은 구현 범위, 영어 동의어는 미결정).
+
+## 실행 방법
+
+Windows 10/11 · Rust (MSVC 툴체인) 필요.
+
+```
+cargo build --release --bin 의미들
+```
+
+- `의미들.exe` — 실 앱 (트레이 아이콘 + 전역 단축키 `Ctrl+Alt+S` 캡처 → 팝업). `data/ko_dict.db`가 exe 옆 `data/`에 있어야 사전 조회가 동작한다.
+- `의미들-샘플.exe` — 팝업 디자인 샘플 (더미 데이터)
+- `의미들-설정.exe` — 설정 창 프리뷰 샘플 (더미 데이터)
+
+기본 동작:
+- 텍스트 선택 → `Ctrl+Alt+S` → 커서 위치에 의미 팝업
+- `Ctrl+Alt+Q` — 종료
+- 트레이 좌클릭/우클릭 메뉴 → 설정 창 (단축키 재설정·테마·위치·글자 크기·자동 시작)
+
+실제 사전 DB(`data/ko_dict.db`)는 NIKL 공식 덤프 정제(`tools/distill_krdict.py`)로 만들어지며 직접 재배포하지 않는다 — 예문의 신문·출판물 인용은 오픈소스가 아니고 라이선스는 CC BY-SA 2.0 KR 이다.
+
+## 라이선스
+
+[MIT](LICENSE). 코드는 MIT이며, 사전 데이터(예문)는 예문 재배포가 금지되어 코드와 별도로 배포한다.
+
+## 상태
+
+- [x] 조사: 텍스트 선택 감지 방법 ([docs/research-text-detection.md](docs/research-text-detection.md))
+- [x] 결정: 트리거 = 전용 단축키 (기본 `Ctrl+Alt+S`, 2026-11-25) — Orbital 커스텀 핫키 패턴 참고
+- [x] 조사: 사전 데이터 소스 + 데이터 계층 아키텍처 ([docs/research-dictionary-sources.md](docs/research-dictionary-sources.md))
+- [x] 조사: 유의어 데이터 실현 가능성 — 기존 소스로 구현 가능 ([docs/research-synonym-feasibility.md](docs/research-synonym-feasibility.md))
+- [x] 결정: 기술 스택 = Rust + egui · UIA 직접 COM (`windows` 크레이트) (2026-11-25, 사용자 확인 — 직전 C# .NET 8 + WPF 결정을 대체)
+- [x] 결정: 국어사전/한영사전 확장 (2026-11-28) — 한국어 전용 결정은 이 결정으로 갱신. 한↔한 동의어 구현 범위, 영어 동의어는 추후 단계
+- [x] 결정: 팝업 카드 디자인 명세 ([docs/design-popup-card.md](docs/design-popup-card.md)) — 더미 데이터 샘플로 실 스택 검증 완료 (2026-11-25)
+- [x] 결정: 포커스 비탈취 = `WS_EX_NOACTIVATE`, 닫기는 × 버튼만 (전역 마우스 훅 배제 — AV 마찰 우려) (2026-11-25)
+- [x] 결정: 트레이 아이콘 + 설정 창 디자인 명세 ([docs/design-tray-settings.md](docs/design-tray-settings.md)) — 좌클릭=설정, 우클릭=메뉴(설정/종료); 설정 = 단축키 재설정·테마(시스템 따르기 기본)·자동 시작·글자 크기 100/125/150%·앱 종료 (2026-11-25)
+- [x] 결정: 다크 모드 토큰 세트 (`UIMIDEUL_THEME=dark` 샘플 구현, 기본은 시스템 따르기 — [design-popup-card.md](docs/design-popup-card.md) §3) (2026-11-26)
+- [x] 결정: 팝업 위치 — 설정 창에서 중앙/좌상/우상/좌하/우하 선택 (기본 중앙), 샘플은 UIMIDEUL_POSITION 환경변수로 시연 (2026-11-26)
+- [x] 결정: 설정 창 레이아웃 상세 (항목 행 간격·컨트롤 스타일 — [docs/design-tray-settings.md](docs/design-tray-settings.md) §2) (2026-11-26)
+- [x] 결정: 동의어 chip 클릭 → 사전 항목 내비게이션 — 인플레이스 내용 교체 + 뒤로가기 스택 + 단어 없음 상태 ([docs/design-tray-settings.md](docs/design-tray-settings.md) §3, 2026-11-25)
+- [x] 실 NIKL 스키마 확정 — stdict/opendict/krdict 실측 매핑 ([docs/research-dictionary-sources.md](docs/research-dictionary-sources.md) §5.1) (2026-11-26)
+- [x] 시드 생성 + 조회 프로토타입 (`tools/seed_dict.py` / `tools/lookup_dict.py` — stdict 표본 5,000개 표본 + opendict 5만 항목 + krdict 5,288 항목, 유의어 데이터 확장) (2026-11-26)
+- [x] 형태소 분석기 비용 조사 + Phase 1 규칙 기반 폴백 구현 ([docs/research-morphological-analysis.md](docs/research-morphological-analysis.md)) (2026-11-26)
+- [x] UIA PoC — 선택 텍스트 캡처 (Ctrl+Alt+S) + Ctrl+Alt+Q 종료 (src/poc-ui.rs, 2026-11-26). 제품 모니터 결정은 2026-11-27에 포커스 있는 모니터로 변경 (design-popup-card.md §7.4) — PoC는 선택 rect → `MonitorFromRect`를 구현한 상태
+- [x] 동의어 없음 상태 레이아웃 — 섹션 전체 생략 ([docs/design-popup-card.md](docs/design-popup-card.md) §5.1) (2026-11-26)
+- [x] 긴 선택 정책 — 무시 (2026-11-28) — 트림 후 공백이 남거나 빈 선택이면 조회·팝업 생략 (공백없는 한 단어만 처리). 구현 2026-11-29 (`real-app.rs` capture_text 필터)
+- [x] krdict 제어문자(0x08) 전처리 자동화 (2026-11-28) — `tools/seed_dict.py`가 temp 파일에 제어문자 치환 후 파싱 ('krdict/001.xml' 5,288/6,813/2,821 entries/senses/relations 재검증)
+- [x] Phase 1 러스트 포팅 — 조사/어미 폴백 + 복합어 분할 후보 목록 (확정 2026-11-28) — 순수 로직 + DB 연동 전체 구현, 23 테스트 통과 (`cargo test --lib`). 복합어 후보 정렬: 글자 수 많은 순 → 같은 길이면 가나다순. MSVC 헤더 복구(→ v14.52 빌드 성공) 후 기본 피처로 정상 통과 (2026-11-28)
+- [x] Phase 2 실앱 — UIA 선택 캡처 → 실 데이터 조회 → 공유 렌더러(`popup-card.rs`) + 다기능 팝업 (Ctrl+Alt+S/Q) — 실앱 구현 완료·사용자 확인 (2026-11-28). 샘플(`의미들-샘플`)은 얇은 진입점으로 교체. 이후 구현: 트레이 아이콘 + 설정 창(테마/위치/글자 크기/단축키/자동 시작) — 설정 창이 실앱 팝업 위치·테마·글자 크기를 반영하게 됨 (2026-11-28)
+- [x] 트레이 아이콘 + 설정 창 — 좌클릭=설정, 우클릭=메뉴(설정/종료), PeekMessageW 폴링으로 클릭 처리, 멀티 윈도우 자식 프로세스 아키텍처 — 자식 가드 데드락 수정 (2026-11-28, main에 머지됨)
+
+## 아키텍처 개요
+
+```
+[선택된 텍스트] → [전역 단축키 Ctrl+Alt+S] → UIA TextPattern 선택 읽기 (MTA 워커)
+        ↓
+SQLite 로컬 조회 (1차, ms 단위) ── 미스 ──▶ 웹 API 폴백 (선택적, 캐싱)
+        ↓
+설정 위치에 무경계선 항상-최상위 팝업 (네이티브 데스크톱 앱 — 모니터는 포커스 있는 모니터에서 결정, 위치는 설정 창 픽 — 자세한 구현은 명세 문서 참조)
+→ 구조화 필드를 자기 레이아웃으로 렌더링
+```
+
+웹앱은 불가 (전역 단축키·항상-최상위 팝업·타 앱 선택 텍스트 읽기가 전부 OS 레벨 기능) — 네이티브 데스크톱 + 로컬 우선·웹 옵션.
+
+## 구조
+
+```
+Uimideul/
+├── README.md
+├── Cargo.toml
+├── src/
+│   ├── main.rs               # 팝업 카드 디자인 샘플 (얇은 진입점으로 교체됨)
+│   ├── real-app.rs           # 실 앱 — 트레이 + 핫키 + 설정/팝업 자식 프로세스 (Multi-process)
+│   ├── popup-card.rs         # 팝업 카드 렌더러 (샘플·실앱 공유)
+│   ├── settings.rs           # 설정 창 — config.json(포터블) 로드/저장, 테마·위치·글자 크기·단축키·자동 시작
+│   ├── lookup.rs             # 사전 조회 라이브러리 (정확/폴백/복합어 분할 + 카드 데이터 변환)
+│   ├── tokens.rs             # 디자인 토큰 (밝음/다크)
+│   ├── settings-sample.rs    # 설정 창 디자인 샘플
+│   ├── assets/tray_icon.rs   # 트레이 아이콘 32px RGBA (gen_tray_icon.py 생성 — 직접 패치 금지)
+│   └── poc-ui.rs             # UIA PoC — 선택 텍스트 캡처 검증용 (구 PoC, 구 코드)
+├── data/                      # gitignore — 실 덤프·DB (커밋 금지)
+│   └── ko_dict.db            # krdict 시드 DB (1차 조회 소스)
+├── tools/
+│   ├── seed_dict.py          # 시드 생성 (stdict/opendict/krdict)
+│   ├── distill_krdict.py     # krdict 공식 전체 덤프 → ko_dict.db 정제
+│   └── lookup_dict.py        # 시드 조회 프로토타입
+├── scripts/
+│   └── gen_tray_icon.py      # 트레이 아이콘 RGBA 리터럴 생성기
+└── docs/
+    ├── research-text-detection.md      # 텍스트 선택 감지 조사 문서
+    ├── research-dictionary-sources.md  # 사전 데이터 소스 + 데이터 계층 조사 문서
+    ├── research-synonym-feasibility.md # 유의어 데이터 실현 가능성 조사 문서
+    ├── research-morphological-analysis.md # 형태소 분석기 비용 조사 + Phase 1 폴백 명세
+    ├── design-popup-card.md            # 팝업 카드 디자인 명세 (확정)
+    ├── design-tray-settings.md         # 트레이·설정 창 디자인 명세 (확정)
+    ├── research-bilingual-corpus.md    # 한↔한·한↔영 사전 코퍼스 정제 명세 (완료)
+    └── assets/                         # 아이콘 컨셉 및 보드
+```
