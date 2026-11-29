@@ -340,6 +340,8 @@ pub fn fetch_entry(conn: &Connection, word: &str) -> Option<EntryData> {
             }
         }
     }
+    // 관계는 존재하지만 headword로 등록된 엔트리가 없는 동의어는 칩을 띄우지 않는다
+    synonyms.retain(|lemma| exact_query(conn, lemma));
 
     Some(EntryData { word: word.to_string(), pos, meanings, synonyms })
 }
@@ -609,7 +611,7 @@ mod db_tests {
 
     #[test]
     fn fetch_entry_collects_meanings_and_synonyms() {
-        let conn = test_conn(&["사과"]);
+        let conn = test_conn(&["사과", "배"]);
         conn.execute(
             "INSERT INTO senses (id, entry_id, sense_no, definition) VALUES (1, 1, '1', '과일의 하나.')",
             [],
@@ -653,6 +655,16 @@ mod db_tests {
         .unwrap();
         let entry2 = fetch_entry(&conn2, "사과").expect("entry should exist");
         assert!(entry2.synonyms.is_empty(), "self-synonyms excluded: {:?}", entry2.synonyms);
+    }
+
+    #[test]
+    fn unregistered_synonym_lemma_is_excluded() {
+        let conn = test_conn(&["사과"]);
+        conn.execute("INSERT INTO senses (id, entry_id, sense_no, definition) VALUES (1, 1, '1', '과일의 하나.')", []).unwrap();
+        conn.execute("INSERT INTO sense_relations (sense_id, type, lemma, homonym_number) VALUES (1, '유의어', '미등록어', '0')", []).unwrap();
+        conn.execute("INSERT INTO extract_relations (headword, lemma, sense, source) VALUES ('사과', '미등록어', NULL, 'kaikki-kowikt')", []).unwrap();
+        let entry = fetch_entry(&conn, "사과").expect("entry should exist");
+        assert!(entry.synonyms.is_empty(), "unregistered synonym lemma must be filtered out: {:?}", entry.synonyms);
     }
 
     #[test]
