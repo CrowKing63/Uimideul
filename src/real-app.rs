@@ -82,7 +82,13 @@ use windows::Win32::UI::HiDpi::GetDpiForSystem;
 
 static QUIT: AtomicBool = AtomicBool::new(false);
 static IN_POPUP: AtomicBool = AtomicBool::new(false);
-static CAPTURED: Mutex<Option<(String, isize)>> = Mutex::new(None);
+static CAPTURED: Mutex<Option<CaptureOutcome>> = Mutex::new(None);
+
+/// 핫키 캡처 결과 — 팝업 자식이 띄울지, 안내 메시지 자식을 띄울지
+enum CaptureOutcome {
+    Popup(String, isize),
+    Notice(String),
+}
 
 const ID_CAPTURE: i32 = 1;
 const ID_QUITS: i32 = 2;
@@ -198,12 +204,16 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             let id = wparam.0 as i32;
             if id == ID_CAPTURE {
                 if !IN_POPUP.load(Ordering::Relaxed) {
-                    if let Some((text, fg_hwnd)) = capture_text() {
-                        log(&format!("WM_HOTKEY: 캡처 성공 ({}자)", text.chars().count()));
-                        let fg = fg_hwnd.0 as isize;
-                        *CAPTURED.lock().unwrap() = Some((text, fg));
-                    } else {
-                        log("WM_HOTKEY: 캡처 실패 (빈 텍스트)");
+                    match capture_text() {
+                        Ok((text, fg_hwnd)) => {
+                            log(&format!("WM_HOTKEY: 캡처 성공 ({}자)", text.chars().count()));
+                            let fg = fg_hwnd.0 as isize;
+                            *CAPTURED.lock().unwrap() = Some(CaptureOutcome::Popup(text, fg));
+                        }
+                        Err(msg) => {
+                            log(&format!("WM_HOTKEY: 캡처 실패 — {}", msg));
+                            *CAPTURED.lock().unwrap() = Some(CaptureOutcome::Notice(msg));
+                        }
                     }
                 }
             } else if id == ID_QUITS {
@@ -220,23 +230,32 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
     }
 }
 
-/// UIA로 선택 텍스트를 캡처한다. 실패 시 None.
-fn capture_text() -> Option<(String, HWND)> {
+/// UIA로 선택 텍스트를 캡처한다. 실패 시 안내 메시지를 돌려준다 (§5.3)
+fn capture_text() -> std::result::Result<(String, HWND), String> {
     let automation: IUIAutomation = unsafe {
-        CoCreateInstance(&CUIAutomation, None::<&IUnknown>, CLSCTX_INPROC_SERVER).ok()?
-    };
+        CoCreateInstance(&CUIAutomation, None::<&IUnknown>, CLSCTX_INPROC_SERVER).ok()
+    }
+    .ok_or_else(|| {
+        "이 화면에서는 선택 텍스트를 읽을 수 없습니다. 텍스트가 있는 앱에서 다시 시도해 주세요.".to_string()
+    })?;
 
-    let elem: IUIAutomationElement = unsafe { automation.GetFocusedElement() }.ok()?;
+    let elem: IUIAutomationElement = unsafe { automation.GetFocusedElement() }.map_err(|_| {
+        "이 화면에서는 선택 텍스트를 읽을 수 없습니다. 텍스트가 있는 앱에서 다시 시도해 주세요.".to_string()
+    })?;
 
     let pattern: IUIAutomationTextPattern = unsafe {
         elem.GetCurrentPatternAs(UIA_TextPatternId)
     }
-    .ok()?;
+    .map_err(|_| {
+        "이 화면에서는 선택 텍스트를 읽을 수 없습니다. 텍스트가 있는 앱에서 다시 시도해 주세요.".to_string()
+    })?;
 
-    let ranges = unsafe { pattern.GetSelection() }.ok()?;
+    let ranges = unsafe { pattern.GetSelection() }.map_err(|_| {
+        "이 화면에서는 선택 텍스트를 읽을 수 없습니다. 텍스트가 있는 앱에서 다시 시도해 주세요.".to_string()
+    })?;
     let len = unsafe { ranges.Length() }.unwrap_or(0);
     if len == 0 {
-        return None;
+        return Err("선택된 텍스트가 비어 있습니다. 텍스트를 선택하고 단축키를 눌러 주세요.".to_string());
     }
 
     let mut text = String::new();
@@ -250,12 +269,15 @@ fn capture_text() -> Option<(String, HWND)> {
 
     let text = text.trim().to_string();
     // 긴 선택 정책 (2026-11-28): 트림 후 공백이 남으면 복수 단어 → 조회·팝업 모두 생략.
-    if text.is_empty() || text.chars().any(|c| c.is_whitespace()) {
-        return None;
+    if text.is_empty() {
+        return Err("선택된 텍스트가 비어 있습니다. 텍스트를 선택하고 단축키를 눌러 주세요.".to_string());
+    }
+    if text.chars().any(|c| c.is_whitespace()) {
+        return Err("선택은 한 단어여야 합니다. 공백이 포함된 선택은 조회하지 않습니다.".to_string());
     }
 
     let fg_hwnd = unsafe { GetForegroundWindow() };
-    Some((text, fg_hwnd))
+    Ok((text, fg_hwnd))
 }
 
 // 저장된 설정으로 팝업 위치 계산 — 초기 outer position (skip_position 방식)
@@ -365,9 +387,49 @@ fn show_popup(text: &str, fg_hwnd: HWND, cfg: &Config) {
         None,
         initial,
         dark,
+        None,
     );
     IN_POPUP.store(false, Ordering::Relaxed);
     log("show_popup 종료");
+}
+
+/// 안내 메시지 팝업 호출 — --notice 자식으로 실행된다
+fn show_notice(message: &str, fg_hwnd: HWND, cfg: &Config) {
+    let hmon = unsafe { MonitorFromWindow(fg_hwnd, MONITOR_DEFAULTTONEAREST) };
+    let mut mi = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        rcMonitor: RECT::default(),
+        rcWork: RECT::default(),
+        dwFlags: 0,
+    };
+    let ok = unsafe { GetMonitorInfoW(hmon, &mut mi) };
+    if !ok.as_bool() {
+        eprintln!("[실앱] GetMonitorInfoW 실패 — 중앙 폴백");
+    }
+
+    let dpi_scale = unsafe { GetDpiForSystem() } as f32 / 96.0;
+    let size_w = ((mi.rcMonitor.right - mi.rcMonitor.left) as f32) / dpi_scale;
+    let size_h = ((mi.rcMonitor.bottom - mi.rcMonitor.top) as f32) / dpi_scale;
+    let origin = (mi.rcMonitor.left as f32 / dpi_scale, mi.rcMonitor.top as f32 / dpi_scale);
+
+    let win_w = CARD_W;
+    let win_h = CARD_H_FALLBACK;
+    let outer = popup_outer(cfg_position(cfg), win_w, win_h, origin, (size_w, size_h));
+
+    let dark = settings::dark_theme(cfg);
+    let _ = run_popup(
+        "의미들",
+        cfg_position(cfg),
+        Entry::empty("의미들"),
+        None,
+        None,
+        "× 로 닫기".to_string(),
+        false,
+        None,
+        Some(outer),
+        dark,
+        Some(message.to_string()),
+    );
 }
 
 /// 조회 결과 → 팝업 Entry
@@ -436,6 +498,16 @@ fn run_popup_child(text: &str) {
     }
 }
 
+/// 자식 프로세스: 안내 메시지 팝업 (메인 스레드)
+fn run_notice_child(message: &str) {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let fg = GetForegroundWindow();
+        let cfg = settings::load_config();
+        show_notice(message, fg, &cfg);
+    }
+}
+
 fn main() -> Result<()> {
     // ── 자식 프로세스 모드 (별트 프로세스) ───────────────────────────
     let args: Vec<String> = std::env::args().collect();
@@ -455,6 +527,13 @@ fn main() -> Result<()> {
         log(format!("자식 모드: --popup ({}자)", text.chars().count()).as_str());
         run_popup_child(&text);
         log("팝업 종료");
+        return Ok(());
+    }
+    if args.len() >= 3 && args[1] == "--notice" {
+        let message = args[2..].join(" ");
+        log(format!("자식 모드: --notice ({}자)", message.chars().count()).as_str());
+        run_notice_child(&message);
+        log("안내 메시지 종료");
         return Ok(());
     }
 
@@ -628,17 +707,41 @@ fn main() -> Result<()> {
                 }
             }
 
-            if let Some((text, _fg_i)) = CAPTURED.lock().unwrap().take() {
-                if POPUP_CHILD.lock().unwrap().is_none() {
-                    if let Ok(exe) = std::env::current_exe() {
-                        log(&format!("팝업 프로세스 시작 ({}자)", text.chars().count()));
-                        match std::process::Command::new(&exe).arg("--popup").arg(&text).spawn() {
-                            Ok(child) => { *POPUP_CHILD.lock().unwrap() = Some(child); }
-                            Err(e) => { log(&format!("팝업 spawn 실패: {}", e)); }
+            if let Some(outcome) = CAPTURED.lock().unwrap().take() {
+                match outcome {
+                    CaptureOutcome::Popup(text, _fg_i) => {
+                        if POPUP_CHILD.lock().unwrap().is_none() {
+                            if let Ok(exe) = std::env::current_exe() {
+                                log(&format!("팝업 프로세스 시작 ({}자)", text.chars().count()));
+                                match std::process::Command::new(&exe).arg("--popup").arg(&text).spawn() {
+                                    Ok(child) => { *POPUP_CHILD.lock().unwrap() = Some(child); }
+                                    Err(e) => {
+                                        log(&format!("팝업 spawn 실패: {}", e));
+                                        // 팝업 spawn 실패도 §5.3 대상 — 안내 메시지로 시도
+                                        if let Ok(exe2) = std::env::current_exe() {
+                                            let _ = std::process::Command::new(&exe2).arg("--notice").arg("팝업을 시작하지 못했습니다. 앱을 재실행해 주세요.").spawn()
+                                                .map(|child| { *POPUP_CHILD.lock().unwrap() = Some(child); });
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            log("팝업 스킵: 이전 팝업 아직 열림");
                         }
                     }
-                } else {
-                    log("팝업 스킵: 이전 팝업 아직 열림");
+                    CaptureOutcome::Notice(message) => {
+                        if POPUP_CHILD.lock().unwrap().is_none() {
+                            if let Ok(exe) = std::env::current_exe() {
+                                log(&format!("안내 메시지 프로세스 시작 ({}자)", message.chars().count()));
+                                match std::process::Command::new(&exe).arg("--notice").arg(&message).spawn() {
+                                    Ok(child) => { *POPUP_CHILD.lock().unwrap() = Some(child); }
+                                    Err(e) => { log(&format!("안내 메시지 spawn 실패: {}", e)); }
+                                }
+                            }
+                        } else {
+                            log("안내 메시지 스킵: 이전 팝업/안내 아직 열림");
+                        }
+                    }
                 }
             }
         }

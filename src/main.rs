@@ -104,5 +104,6 @@ fn main() -> eframe::Result<()> {
         scroll_hint,
         None,
         dark,
+        None,
     )
 }

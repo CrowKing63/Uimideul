@@ -206,6 +206,9 @@ pub struct PopupApp {
     skip_position: bool,
     /// 다크 테마 여부
     dark_theme: bool,
+    /// notice 모드 — Some(메시지)면 안내 메시지 카드로 렌더링하고 3초 후 자동 닫기
+    notice: Option<String>,
+    notice_started: Option<std::time::Instant>,
 }
 
 impl PopupApp {
@@ -220,6 +223,7 @@ impl PopupApp {
         scroll_hint: Option<f32>,
         initial_position: Option<Pos2>,
         dark_theme: bool,
+        notice: Option<String>,
     ) -> Self {
         let ctx = cc.egui_ctx.clone();
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(
@@ -293,6 +297,8 @@ impl PopupApp {
             user_dragged: false,
             skip_position: initial_position.is_some(),
             dark_theme,
+            notice_started: notice.as_ref().map(|_| std::time::Instant::now()),
+            notice,
         }
     }
 
@@ -347,6 +353,141 @@ impl eframe::App for PopupApp {
 
     fn ui(&mut self, root_ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root_ui.ctx().clone();
+
+        // ── notice 모드 — 안내 메시지 카드 (3초 자동 닫기, §5.3) ──
+        if let Some(notice_msg) = self.notice.clone() {
+            let elapsed = self.notice_started.map(|s| s.elapsed()).unwrap_or_default();
+            if elapsed >= std::time::Duration::from_secs(3) {
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+                return;
+            }
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+
+            #[cfg(target_os = "windows")]
+            if let Some(hwnd) = self.hwnd {
+                unsafe {
+                    let cur = dwm::GetWindowLongPtrW(hwnd as *mut std::os::raw::c_void, dwm::GWL_EXSTYLE) as u32;
+                    let want = dwm::WS_EX_NOACTIVATE | dwm::WS_EX_TOOLWINDOW;
+                    if (cur & want) != want {
+                        dwm::SetWindowLongPtrW(
+                            hwnd as *mut std::os::raw::c_void,
+                            dwm::GWL_EXSTYLE,
+                            (cur | want) as isize,
+                        );
+                    }
+                }
+            }
+
+            if !self.center_if_ready(&ctx) {
+                return;
+            }
+
+            let tok = tokens::tokens(self.dark_theme);
+            let pad_x = PAD_X;
+            let pad_top = PAD_TOP;
+            let pad_bottom = PAD_BOTTOM;
+            let header_h = HEADER_H;
+            let text_w = CARD_W - 2.0 * pad_x;
+
+            let mut close_clicked = false;
+            let galley = root_ui.painter().layout(
+                notice_msg.clone(),
+                egui::FontId::proportional(14.5),
+                tok.text_meaning,
+                text_w,
+            );
+            let msg_h = galley.size().y;
+            // 메시지 줄 수만큼 높이 추정 (폰트 지터 0.5 + 간격)
+            let full_h = pad_top + header_h + 14.0 + msg_h + 20.0 + 1.0 + 12.0 + 20.0 + pad_bottom;
+
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE.fill(Color32::TRANSPARENT))
+                .show(root_ui, |ui| {
+                    let card = Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(CARD_W, self.card_h));
+                    ui.painter().rect(
+                        card,
+                        CARD_RADIUS,
+                        tok.card_bg,
+                        egui::Stroke::new(1.0, tok.border),
+                        StrokeKind::Middle,
+                    );
+
+                    // 헤더 — "의미들" 제목 + ×
+                    let header_rect = Rect::from_min_size(Pos2::new(pad_x, pad_top), Vec2::new(text_w, header_h));
+                    ui.scope_builder(
+                        UiBuilder::new()
+                            .max_rect(header_rect)
+                            .layout(egui::Layout::top_down(Align::LEFT)),
+                        |ui| {
+                            let close_size = Vec2::new(26.0, 26.0);
+                            ui.horizontal(|ui| {
+                                ui.add(egui::Label::new(
+                                    egui::RichText::new("의미들").size(20.0).strong().color(tok.text_primary),
+                                ));
+                                ui.with_layout(egui::Layout::right_to_left(Align::TOP), |ui| {
+                                    let (close_rect, resp) = ui.allocate_exact_size(close_size, Sense::click());
+                                    if resp.hovered() {
+                                        ui.painter().rect(close_rect, 8.0, tok.hover_bg, egui::Stroke::NONE, StrokeKind::Middle);
+                                    }
+                                    let mid = close_rect.center();
+                                    let c = if resp.hovered() { tok.text_secondary } else { tok.text_muted };
+                                    ui.painter().line_segment([mid - Vec2::new(5.0, 5.0), mid + Vec2::new(5.0, 5.0)], egui::Stroke::new(1.6, c));
+                                    ui.painter().line_segment([mid + Vec2::new(-5.0, 5.0), mid + Vec2::new(5.0, -5.0)], egui::Stroke::new(1.6, c));
+                                    if resp.clicked() {
+                                        close_clicked = true;
+                                    }
+                                });
+                            });
+                        },
+                    );
+
+                    // 본문 메시지 — content scope로 위치를 정확하게
+                    let content_rect = Rect::from_min_size(
+                        Pos2::new(pad_x, pad_top + header_h + 14.0),
+                        Vec2::new(text_w, msg_h),
+                    );
+                    ui.scope_builder(
+                        UiBuilder::new()
+                            .max_rect(content_rect)
+                            .layout(egui::Layout::top_down(Align::LEFT)),
+                        |ui| {
+                            let (msg_rect, _) = ui.allocate_exact_size(Vec2::new(text_w, msg_h), Sense::hover());
+                            ui.painter().galley(msg_rect.min, galley.clone(), tok.text_meaning);
+                        },
+                    );
+
+                    // 푸터: 헤어라인 + 자동 사라짐 안내용
+                    let footer_rect = Rect::from_min_size(
+                        Pos2::new(pad_x, pad_top + header_h + 14.0 + msg_h + 20.0),
+                        Vec2::new(text_w, 20.0),
+                    );
+                    ui.scope_builder(
+                        UiBuilder::new()
+                            .max_rect(footer_rect)
+                            .layout(egui::Layout::top_down(Align::LEFT)),
+                        |ui| {
+                            let (foot_rect, _) = ui.allocate_exact_size(Vec2::new(text_w, 20.0), Sense::hover());
+                            ui.painter().hline(foot_rect.x_range(), foot_rect.min.y, egui::Stroke::new(1.0, tok.hairline));
+                            ui.horizontal(|ui| {
+                                ui.add(egui::Label::new(
+                                    egui::RichText::new("자동으로 잠시 후 사라집니다").size(12.0).color(tok.text_muted),
+                                ));
+                            });
+                        },
+                    );
+                });
+
+            // 높이 측정 → resize
+            if (full_h - self.card_h).abs() > 1.5 {
+                self.card_h = full_h;
+                ctx.send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(CARD_W, full_h)));
+            }
+
+            if close_clicked {
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+            return;
+        }
         let tok = tokens::tokens(self.dark_theme);
         let card_w = CARD_W;
         let pad_x = PAD_X;
@@ -752,6 +893,7 @@ pub fn run_popup(
     scroll_hint: Option<f32>,
     initial_position: Option<Pos2>,
     dark_theme: bool,
+    notice: Option<String>,
 ) -> eframe::Result<()> {
     let mut vb = egui::ViewportBuilder::default()
         .with_inner_size(Vec2::new(
@@ -779,7 +921,7 @@ pub fn run_popup(
         app_name,
         opts,
         Box::new(|cc| {
-            Ok(Box::new(PopupApp::new(cc, position, entry, candidates, callback, footer_right, debug, scroll_hint, initial_position, dark_theme)))
+            Ok(Box::new(PopupApp::new(cc, position, entry, candidates, callback, footer_right, debug, scroll_hint, initial_position, dark_theme, notice)))
         }),
     )
 }
