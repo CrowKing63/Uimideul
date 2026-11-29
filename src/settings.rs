@@ -41,8 +41,6 @@ pub struct Config {
     pub theme: ThemeChoice,
     pub auto_start: bool,
     pub position: PositionChoice,
-    /// 글자 크기 세그먼트 인덱스
-    pub font_scale_idx: usize,
 }
 
 impl Default for Config {
@@ -53,15 +51,8 @@ impl Default for Config {
             theme: ThemeChoice::System,
             auto_start: false,
             position: PositionChoice::Center,
-            font_scale_idx: 0,
         }
     }
-}
-
-pub const FONT_SCALES: [f32; 3] = [1.0, 1.25, 1.5];
-
-pub fn font_scale(idx: usize) -> f32 {
-    FONT_SCALES.get(idx).copied().unwrap_or(1.0)
 }
 
 pub fn config_combo_str(modifiers: u32, vk: u32) -> String {
@@ -250,9 +241,11 @@ fn vk_for_egui_key(k: egui::Key) -> Option<u32> {
 // ─────────────────────────── 설정 화면 ───────────────────────────
 
 const WINDOW_W: f32 = 400.0;
-const WINDOW_H: f32 = 470.0;
 const ROW_H: f32 = 54.0;
 const ROW_GAP: f32 = 8.0;
+const TOP_PAD: f32 = 20.0;
+const FOOTER_GAP: f32 = 22.0;
+const FOOTER_H: f32 = 46.0;
 
 struct SettingsApp {
     config: Config,
@@ -354,72 +347,75 @@ impl SettingsApp {
 
 fn segmented(
     ui: &mut egui::Ui,
+    rect: egui::Rect,
     tok: &tokens::Tokens,
     options: &[&str],
     current: usize,
-    s: f32,
 ) -> Option<usize> {
-    let max = ui.max_rect();
-    let gap = 4.0 * s;
-    let seg_w = (max.width() - gap * (options.len() as f32 - 1.0)) / options.len() as f32;
+    let gap = 4.0;
+    let n = options.len();
+    let seg_w = (rect.width() - gap * (n as f32 - 1.0)) / n as f32;
+    let h = 30.0;
     let mut clicked = None;
-    ui.horizontal(|ui| {
-        for (i, opt) in options.iter().enumerate() {
-            let selected = i == current;
-            let seg_h = 30.0 * s;
-            let (rect, resp) = ui.allocate_exact_size(egui::Vec2::new(seg_w, seg_h), egui::Sense::click());
-            if selected {
-                ui.painter().rect_filled(rect, 8.0, tok.chip_bg);
-                ui.painter().rect_stroke(
-                    rect,
-                    8.0,
-                    egui::Stroke::new(1.5, tok.accent),
-                    egui::StrokeKind::Inside,
-                );
-            } else if resp.hovered() {
-                ui.painter().rect_filled(rect, 8.0, tok.hover_bg);
-            }
-            let color = if selected { tok.accent } else { tok.text_secondary };
-            let galley = ui.painter().layout_no_wrap(
-                (*opt).to_string(),
-                egui::FontId::proportional(12.0 * s),
-                color,
+    for (i, opt) in options.iter().enumerate() {
+        let pr = egui::Rect::from_min_size(
+            egui::Pos2::new(rect.left() + i as f32 * (seg_w + gap), rect.center().y - h / 2.0),
+            egui::vec2(seg_w, h),
+        );
+        let selected = i == current;
+        let resp = ui.interact(pr, ui.id().with(("seg", i)), egui::Sense::click());
+        if selected {
+            ui.painter().rect_filled(pr, 8.0, tok.chip_bg);
+            ui.painter().rect_stroke(
+                pr,
+                8.0,
+                egui::Stroke::new(1.5, tok.accent),
+                egui::StrokeKind::Inside,
             );
-            ui.painter().galley(
-                rect.center() - egui::Vec2::new(galley.size().x / 2.0, galley.size().y / 2.0),
-                galley,
-                color,
-            );
-            if resp.clicked() && !selected {
-                clicked = Some(i);
-            }
-            if i != options.len() - 1 {
-                ui.add_space(4.0);
+        } else {
+            if resp.hovered() {
+                ui.painter().rect_filled(pr, 8.0, tok.hover_bg);
             }
         }
-    });
+        let color = if selected { tok.accent } else { tok.text_secondary };
+        let galley = ui.painter().layout_no_wrap(
+            (*opt).to_string(),
+            egui::FontId::proportional(12.0),
+            color,
+        );
+        ui.painter().galley(
+            egui::Pos2::new(pr.center().x - galley.size().x / 2.0, pr.center().y - galley.size().y / 2.0),
+            galley,
+            color,
+        );
+        if resp.clicked() && !selected {
+            clicked = Some(i);
+        }
+    }
     clicked
 }
 
-fn toggle(ui: &mut egui::Ui, tok: &tokens::Tokens, on: bool, s: f32) -> Option<bool> {
-    let (rect, resp) = ui.allocate_exact_size(
-        egui::Vec2::new(44.0 * s, 24.0 * s),
-        egui::Sense::click(),
+fn toggle(ui: &mut egui::Ui, rect: egui::Rect, tok: &tokens::Tokens, on: bool) -> Option<bool> {
+    let w = 44.0;
+    let h = 24.0;
+    let pr = egui::Rect::from_min_size(
+        egui::Pos2::new(rect.right() - w, rect.center().y - h / 2.0),
+        egui::vec2(w, h),
     );
+    let resp = ui.interact(pr, ui.id().with("toggle"), egui::Sense::click());
     let bg = if on { tok.accent } else { tok.hairline };
-    ui.painter().rect_filled(rect, 12.0 * s, bg);
+    ui.painter().rect_filled(pr, 12.0, bg);
     if resp.hovered() {
-        ui.painter()
-            .rect_stroke(rect, 12.0 * s, egui::Stroke::new(1.0, tok.border), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(pr, 12.0, egui::Stroke::new(1.0, tok.border), egui::StrokeKind::Inside);
     }
-    let knob_r = 9.0 * s;
+    let knob_r = 9.0;
     let knob_x = if on {
-        rect.max.x - 2.0 * s - knob_r
+        pr.max.x - 2.0 - knob_r
     } else {
-        rect.min.x + 2.0 * s + knob_r
+        pr.min.x + 2.0 + knob_r
     };
     ui.painter().circle_filled(
-        egui::Pos2::new(knob_x, rect.center().y),
+        egui::Pos2::new(knob_x, pr.center().y),
         knob_r,
         egui::Color32::WHITE,
     );
@@ -429,10 +425,12 @@ fn toggle(ui: &mut egui::Ui, tok: &tokens::Tokens, on: bool, s: f32) -> Option<b
     None
 }
 
-fn hotkey_box(ui: &mut egui::Ui, tok: &tokens::Tokens, app: &mut SettingsApp, s: f32) {
-    let box_w = ui.available_width();
-    let box_h = 34.0 * s;
-    let (rect, resp) = ui.allocate_exact_size(egui::Vec2::new(box_w, box_h), egui::Sense::click());
+fn hotkey_box(ui: &mut egui::Ui, rect: egui::Rect, tok: &tokens::Tokens, app: &mut SettingsApp) {
+    let pr = egui::Rect::from_min_size(
+        egui::Pos2::new(rect.left(), rect.center().y - 17.0),
+        egui::vec2(rect.width(), 34.0),
+    );
+    let resp = ui.interact(pr, ui.id().with("hotkey"), egui::Sense::click());
     if resp.clicked() {
         app.recording = !app.recording;
         if !app.recording {
@@ -441,9 +439,9 @@ fn hotkey_box(ui: &mut egui::Ui, tok: &tokens::Tokens, app: &mut SettingsApp, s:
     }
     let bg = if app.recording { tok.accent } else { tok.example_bg };
     let fg = if app.recording { tok.card_bg } else { tok.accent };
-    ui.painter().rect_filled(rect, 8.0, bg);
+    ui.painter().rect_filled(pr, 8.0, bg);
     ui.painter().rect_stroke(
-        rect,
+        pr,
         8.0,
         egui::Stroke::new(1.0, if app.recording { tok.accent } else { tok.border }),
         egui::StrokeKind::Inside,
@@ -455,9 +453,9 @@ fn hotkey_box(ui: &mut egui::Ui, tok: &tokens::Tokens, app: &mut SettingsApp, s:
     };
     let galley = ui
         .painter()
-        .layout_no_wrap(text.clone(), egui::FontId::proportional(13.0 * s), fg);
+        .layout_no_wrap(text.clone(), egui::FontId::proportional(13.0), fg);
     ui.painter().galley(
-        rect.center() - egui::Vec2::new(galley.size().x / 2.0, galley.size().y / 2.0),
+        egui::Pos2::new(pr.center().x - galley.size().x / 2.0, pr.center().y - galley.size().y / 2.0),
         galley,
         fg,
     );
@@ -466,38 +464,45 @@ fn hotkey_box(ui: &mut egui::Ui, tok: &tokens::Tokens, app: &mut SettingsApp, s:
 fn paint_row(
     ui: &mut egui::Ui,
     row: egui::Rect,
-    label_w: f32,
     title: &str,
     sub: &str,
-    s: f32,
     tok: &tokens::Tokens,
-    ctrl: impl FnOnce(&mut egui::Ui),
+    ctrl: impl FnOnce(&mut egui::Ui, egui::Rect),
 ) {
-    let label_rect = egui::Rect::from_min_max(
-        egui::Pos2::new(row.left(), row.top()),
-        egui::Pos2::new(row.left() + label_w, row.bottom()),
-    );
+    // 라벨 열은 고정 폭(180pt). 좌측 시작선과 우측 컨트롤 끝선이 행 사이에 동일
+    // 여백으로 정렬된다 — 항목 전체가 창 중앙에 균형 있게 붙는 것을 위해.
+    const LABEL_W: f32 = 180.0;
     {
-        let mut label_ui = ui.new_child(
-            egui::UiBuilder::new().max_rect(label_rect).layout(egui::Layout::top_down(egui::Align::Center)),
+        let title_galley = ui.painter().layout_no_wrap(
+            title.to_string(),
+            egui::FontId::proportional(12.5),
+            tok.text_primary,
         );
-        label_ui.label(
-            egui::RichText::new(title).size(12.5 * s).strong().color(tok.text_primary),
+        let sub_galley = ui.painter().layout_no_wrap(
+            sub.to_string(),
+            egui::FontId::proportional(11.5),
+            tok.text_muted,
         );
-        label_ui.label(
-            egui::RichText::new(sub).size(11.5 * s).color(tok.text_muted),
+        let gap = 3.0;
+        let title_h = title_galley.size().y;
+        let total_h = title_h + gap + sub_galley.size().y;
+        let start_y = row.center().y - total_h / 2.0;
+        ui.painter().galley(
+            egui::Pos2::new(row.left(), start_y),
+            title_galley,
+            tok.text_primary,
+        );
+        ui.painter().galley(
+            egui::Pos2::new(row.left(), start_y + title_h + gap),
+            sub_galley,
+            tok.text_muted,
         );
     }
     let ctrl_rect = egui::Rect::from_min_max(
-        egui::Pos2::new(row.left() + label_w + 12.0, row.top()),
+        egui::Pos2::new(row.left() + LABEL_W + 12.0, row.top()),
         egui::Pos2::new(row.right(), row.bottom()),
     );
-    {
-        let mut ctrl_ui = ui.new_child(egui::UiBuilder::new().max_rect(ctrl_rect));
-        ctrl_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ctrl(ui);
-        });
-    }
+    ctrl(ui, ctrl_rect);
 }
 
 #[path = "tokens.rs"]
@@ -532,7 +537,8 @@ fn make_icon() -> egui::IconData {
 
 struct MainApp {
     inner: SettingsApp,
-    last_scale: f32,
+    last_height: f32,
+    centered: bool,
 }
 
 impl eframe::App for MainApp {
@@ -541,13 +547,21 @@ impl eframe::App for MainApp {
         self.inner.capture_hotkey(&ctx);
 
         let tok = tokens::tokens(dark_theme(&self.inner.config));
-        let s = font_scale(self.inner.config.font_scale_idx);
-        // 글자 크기 변경 시 창 높이 실시간 조정
-        if (s - self.last_scale).abs() > 0.01 {
-            self.last_scale = s;
-            let rows_h = ROW_H * s * 5.0 + ROW_GAP * 4.0;
-            let needed_h = (20.0 + rows_h + 46.0).ceil() as u32;
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(WINDOW_W, needed_h as f32)));
+        // 충돌 경고 행 추가에 따른 창 높이 조정
+        let conflict_h = if self.inner.conflict { 22.0 } else { 0.0 };
+        let needed_h = (TOP_PAD + ROW_H * 4.0 + ROW_GAP * 3.0 + FOOTER_GAP + FOOTER_H + conflict_h).ceil() as f32;
+        if (needed_h - self.last_height).abs() > 1.0 {
+            self.last_height = needed_h;
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(WINDOW_W, needed_h)));
+            if let Some(cmd) = egui::ViewportCommand::center_on_screen(&ctx) {
+                ctx.send_viewport_cmd(cmd);
+            }
+        }
+        if !self.centered {
+            if let Some(cmd) = egui::ViewportCommand::center_on_screen(&ctx) {
+                ctx.send_viewport_cmd(cmd);
+            }
+            self.centered = true;
         }
 
         root_ui.painter().rect_filled(root_ui.max_rect(), 0.0, tok.card_bg);
@@ -556,25 +570,23 @@ impl eframe::App for MainApp {
             .frame(egui::Frame::NONE.fill(tok.card_bg))
             .show(root_ui, |ui| {
                 let rect = ui.max_rect();
-                let mut y = rect.top() + 20.0;
+                let mut y = rect.top() + TOP_PAD;
 
                 // ── 단축키 행 ──
                 paint_row(
                     ui,
                     egui::Rect::from_min_max(
                         egui::Pos2::new(rect.left() + 20.0, y),
-                        egui::Pos2::new(rect.right() - 20.0, y + ROW_H * s),
+                        egui::Pos2::new(rect.right() - 20.0, y + ROW_H),
                     ),
-                    150.0,
                     "단축키",
                     "선택 텍스트 조회 단축키",
-                    s,
                     &tok,
-                    |ctrl_ui| {
-                        hotkey_box(ctrl_ui, &tok, &mut self.inner, s);
+                    |ui, ctrl_rect| {
+                        hotkey_box(ui, ctrl_rect, &tok, &mut self.inner);
                     },
                 );
-                y += ROW_H * s;
+                y += ROW_H;
 
                 if self.inner.conflict {
                     let err_rect = egui::Rect::from_min_max(
@@ -600,20 +612,18 @@ impl eframe::App for MainApp {
                     ui,
                     egui::Rect::from_min_max(
                         egui::Pos2::new(rect.left() + 20.0, y),
-                        egui::Pos2::new(rect.right() - 20.0, y + ROW_H * s),
+                        egui::Pos2::new(rect.right() - 20.0, y + ROW_H),
                     ),
-                    150.0,
                     "테마",
                     "OS 설정을 따릅니다",
-                    s,
                     &tok,
-                    |ctrl_ui| {
+                    |ui, ctrl_rect| {
                         let cur = match self.inner.config.theme {
                             ThemeChoice::Light => 0,
                             ThemeChoice::Dark => 1,
                             ThemeChoice::System => 2,
                         };
-                        if let Some(i) = segmented(ctrl_ui, &tok, &["밝음", "어둠", "시스템"], cur, s) {
+                        if let Some(i) = segmented(ui, ctrl_rect, &tok, &["밝음", "어둠", "시스템"], cur) {
                             self.inner.config.theme = match i {
                                 0 => ThemeChoice::Light,
                                 1 => ThemeChoice::Dark,
@@ -622,41 +632,37 @@ impl eframe::App for MainApp {
                         }
                     },
                 );
-                y += ROW_H * s + ROW_GAP;
+                y += ROW_H + ROW_GAP;
 
                 // ── 자동 시작 행 ──
                 paint_row(
                     ui,
                     egui::Rect::from_min_max(
                         egui::Pos2::new(rect.left() + 20.0, y),
-                        egui::Pos2::new(rect.right() - 20.0, y + ROW_H * s),
+                        egui::Pos2::new(rect.right() - 20.0, y + ROW_H),
                     ),
-                    150.0,
                     "자동 시작",
                     "로그인 시 의미들 실행",
-                    s,
                     &tok,
-                    |ctrl_ui| {
-                        if let Some(v) = toggle(ctrl_ui, &tok, self.inner.config.auto_start, s) {
+                    |ui, ctrl_rect| {
+                        if let Some(v) = toggle(ui, ctrl_rect, &tok, self.inner.config.auto_start) {
                             self.inner.config.auto_start = v;
                         }
                     },
                 );
-                y += ROW_H * s + ROW_GAP;
+                y += ROW_H + ROW_GAP;
 
                 // ── 팝업 위치 행 ──
                 paint_row(
                     ui,
                     egui::Rect::from_min_max(
                         egui::Pos2::new(rect.left() + 20.0, y),
-                        egui::Pos2::new(rect.right() - 20.0, y + ROW_H * s),
+                        egui::Pos2::new(rect.right() - 20.0, y + ROW_H),
                     ),
-                    150.0,
                     "팝업 위치",
                     "팝업이 뜨는 자리",
-                    s,
                     &tok,
-                    |ctrl_ui| {
+                    |ui, ctrl_rect| {
                         let cur = match self.inner.config.position {
                             PositionChoice::Center => 0,
                             PositionChoice::TopLeft => 1,
@@ -665,11 +671,9 @@ impl eframe::App for MainApp {
                             PositionChoice::BottomRight => 4,
                         };
                         if let Some(i) = segmented(
-                            ctrl_ui,
-                            &tok,
+                            ui, ctrl_rect, &tok,
                             &["중앙", "좌상", "우상", "좌하", "우하"],
                             cur,
-                            s,
                         ) {
                             self.inner.config.position = match i {
                                 1 => PositionChoice::TopLeft,
@@ -681,35 +685,10 @@ impl eframe::App for MainApp {
                         }
                     },
                 );
-                y += ROW_H * s + ROW_GAP;
-
-                // ── 글자 크기 행 ──
-                paint_row(
-                    ui,
-                    egui::Rect::from_min_max(
-                        egui::Pos2::new(rect.left() + 20.0, y),
-                        egui::Pos2::new(rect.right() - 20.0, y + ROW_H * s),
-                    ),
-                    150.0,
-                    "글자 크기",
-                    "팝업 타이포그래피 스케일",
-                    s,
-                    &tok,
-                    |ctrl_ui| {
-                        if let Some(i) = segmented(
-                            ctrl_ui,
-                            &tok,
-                            &["100%", "125%", "150%"],
-                            self.inner.config.font_scale_idx,
-                            s,
-                        ) {
-                            self.inner.config.font_scale_idx = i;
-                        }
-                    },
-                );
+                y += ROW_H + ROW_GAP;
 
                 // ── 푸터: 하단 고정 ──
-                let foot_h = 46.0;
+                let foot_h = FOOTER_H;
                 let foot_top = rect.bottom() - foot_h;
                 ui.painter().hline(
                     rect.left()..=rect.right(),
@@ -766,11 +745,13 @@ impl eframe::App for MainApp {
 /// - 종료 버튼: QUIT_REQUESTED 세팅 + 창 닫기 (앱은 main에서 감지해 종료)
 /// - 다른 경로로 창이 닫혀도 설정을 저장한다.
 pub fn run_settings() -> eframe::Result<()> {
+    let cfg = load_config();
+    let initial_h = (TOP_PAD + ROW_H * 4.0 + ROW_GAP * 3.0 + FOOTER_GAP + FOOTER_H).ceil() as f32;
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("의미들")
             .with_icon(make_icon())
-            .with_inner_size([WINDOW_W, WINDOW_H])
+            .with_inner_size([WINDOW_W, initial_h])
             .with_resizable(false)
             .with_decorations(true)
             .with_transparent(false)
@@ -784,11 +765,11 @@ pub fn run_settings() -> eframe::Result<()> {
             builder.with_any_thread(true);
         }
     }));
-    let cfg = load_config();
     let app = Box::new(move |_cc: &eframe::CreationContext<'_>| {
         Ok(Box::new(MainApp {
             inner: SettingsApp::new(cfg.clone()),
-            last_scale: font_scale(cfg.font_scale_idx),
+            last_height: initial_h,
+            centered: false,
         }) as Box<dyn eframe::App>)
     });
     let _ = cfg; // 클로저가 cfg를 이동시키고 저장은 on_exit에서 처리

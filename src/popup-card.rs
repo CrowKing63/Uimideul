@@ -206,8 +206,6 @@ pub struct PopupApp {
     skip_position: bool,
     /// 다크 테마 여부
     dark_theme: bool,
-    /// 글자 크기 스케일 (1.0 = 기본)
-    font_scale: f32,
 }
 
 impl PopupApp {
@@ -222,13 +220,11 @@ impl PopupApp {
         scroll_hint: Option<f32>,
         initial_position: Option<Pos2>,
         dark_theme: bool,
-        font_scale: f32,
     ) -> Self {
         let ctx = cc.egui_ctx.clone();
-        let s0 = font_scale;
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(
-            CARD_W * s0,
-            CARD_H_FALLBACK * s0,
+            CARD_W,
+            CARD_H_FALLBACK,
         )));
 
         #[cfg(target_os = "windows")]
@@ -287,7 +283,7 @@ impl PopupApp {
             footer_right,
             debug,
             scroll_hint,
-            card_h: CARD_H_FALLBACK * font_scale,
+            card_h: CARD_H_FALLBACK,
             content_h: 0.0,
             scroll_y: 0.0,
             centered: false,
@@ -297,7 +293,6 @@ impl PopupApp {
             user_dragged: false,
             skip_position: initial_position.is_some(),
             dark_theme,
-            font_scale,
         }
     }
 
@@ -310,7 +305,7 @@ impl PopupApp {
             self.centered = true;
             return true;
         }
-        let win_w = CARD_W * self.font_scale;
+        let win_w = CARD_W;
         let win_h = self.card_h;
         if let Some(msize) = ctx.input(|i| i.viewport().monitor_size) {
             ctx.send_viewport_cmd(ViewportCommand::OuterPosition(popup_outer(
@@ -323,15 +318,15 @@ impl PopupApp {
 
     fn card_cap(&self, ctx: &egui::Context) -> f32 {
         ctx.input(|i| i.viewport().monitor_size)
-            .map(|m| m.y * CARD_CAP_RATIO * self.font_scale)
-            .unwrap_or(CARD_H_FALLBACK * self.font_scale)
+            .map(|m| m.y * CARD_CAP_RATIO)
+            .unwrap_or(CARD_H_FALLBACK)
     }
 
     fn recenter_for_card_h(&mut self, ctx: &egui::Context) {
         if !self.centered || self.user_dragged || self.skip_position {
             return;
         }
-        let win_w = CARD_W * self.font_scale;
+        let win_w = CARD_W;
         let win_h = self.card_h;
         if let Some(msize) = ctx.input(|i| i.viewport().monitor_size) {
             ctx.send_viewport_cmd(ViewportCommand::OuterPosition(popup_outer(
@@ -353,13 +348,12 @@ impl eframe::App for PopupApp {
     fn ui(&mut self, root_ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root_ui.ctx().clone();
         let tok = tokens::tokens(self.dark_theme);
-        let s = self.font_scale;
-        let card_w = CARD_W * s;
-        let pad_x = PAD_X * s;
-        let pad_top = PAD_TOP * s;
-        let pad_bottom = PAD_BOTTOM * s;
-        let header_h = HEADER_H * s;
-        let card_radius = CARD_RADIUS * s;
+        let card_w = CARD_W;
+        let pad_x = PAD_X;
+        let pad_top = PAD_TOP;
+        let pad_bottom = PAD_BOTTOM;
+        let header_h = HEADER_H;
+        let card_radius = CARD_RADIUS;
 
         // winit가 창 재크기 때 ex style을 덮어쓸 수 있어 매 프레임 다시 확인
         #[cfg(target_os = "windows")]
@@ -429,7 +423,7 @@ impl eframe::App for PopupApp {
                         let close_size = Vec2::new(26.0, 26.0);
                         ui.horizontal(|ui| {
                             ui.add(egui::Label::new(
-                                egui::RichText::new(header_word).size(27.0 * s).strong().color(tok.text_primary),
+                                egui::RichText::new(header_word).size(27.0).strong().color(tok.text_primary),
                             ));
                             ui.with_layout(egui::Layout::right_to_left(Align::TOP), |ui| {
                                 let (close_rect, resp) = ui.allocate_exact_size(close_size, Sense::click());
@@ -468,7 +462,7 @@ impl eframe::App for PopupApp {
                             // ── 후보 목록 모드 (§5.2) ──
                             ui.add_space(2.0);
                             ui.add(egui::Label::new(
-                                egui::RichText::new("단어를 선택해 보세요").size(14.0 * s).strong().color(tok.text_secondary),
+                                egui::RichText::new("단어를 선택해 보세요").size(14.0).strong().color(tok.text_secondary),
                             ));
                             ui.add_space(14.0);
                             ui.horizontal_wrapped(|ui| {
@@ -477,7 +471,7 @@ impl eframe::App for PopupApp {
                                 for cand in cands.iter().take(MAX_CANDIDATES) {
                                     let tsz = ui
                                         .painter()
-                                        .layout_no_wrap(cand.to_string(), egui::FontId::proportional(13.0 * s), tok.accent)
+                                        .layout_no_wrap(cand.to_string(), egui::FontId::proportional(13.0), tok.accent)
                                         .size();
                                     let (chip_rect, resp) = ui.allocate_exact_size(Vec2::new(tsz.x + 20.0, 26.0), Sense::click());
                                     let hovered = resp.hovered();
@@ -488,7 +482,7 @@ impl eframe::App for PopupApp {
                                     );
                                     let galley = ui
                                         .painter()
-                                        .layout_no_wrap(cand.to_string(), egui::FontId::proportional(13.0 * s), tok.accent);
+                                        .layout_no_wrap(cand.to_string(), egui::FontId::proportional(13.0), tok.accent);
                                     ui.painter().galley(chip_rect.center() - Vec2::new(tsz.x / 2.0, tsz.y / 2.0), galley, tok.accent);
                                     if resp.clicked() {
                                         tap = Some(cand.clone());
@@ -496,7 +490,7 @@ impl eframe::App for PopupApp {
                                 }
                                 if cands.len() > MAX_CANDIDATES {
                                     ui.add(egui::Label::new(
-                                        egui::RichText::new("…").size(13.0 * s).color(tok.text_muted),
+                                        egui::RichText::new("…").size(13.0).color(tok.text_muted),
                                     ));
                                 }
                             });
@@ -505,7 +499,7 @@ impl eframe::App for PopupApp {
                             ui.add_space(4.0);
                             let galley = ui.painter().layout(
                                 "사전에 등록된 항목이 없습니다.".to_string(),
-                                egui::FontId::proportional(14.0 * s),
+                                egui::FontId::proportional(14.0),
                                 tok.text_muted,
                                 content_w,
                             );
@@ -519,13 +513,13 @@ impl eframe::App for PopupApp {
                                 for pos in &self.entry.pos {
                                     let tsz = ui
                                         .painter()
-                                        .layout_no_wrap(pos.to_string(), egui::FontId::proportional(12.5 * s), tok.accent)
+                                        .layout_no_wrap(pos.to_string(), egui::FontId::proportional(12.5), tok.accent)
                                         .size();
                                     let (pill_rect, _) = ui.allocate_exact_size(Vec2::new(tsz.x + 20.0, 24.0), Sense::hover());
                                     ui.painter().rect(pill_rect, 12.0, tok.chip_bg, egui::Stroke::NONE, StrokeKind::Middle);
                                     let galley = ui
                                         .painter()
-                                        .layout_no_wrap(pos.to_string(), egui::FontId::proportional(12.5 * s), tok.accent);
+                                        .layout_no_wrap(pos.to_string(), egui::FontId::proportional(12.5), tok.accent);
                                     ui.painter().galley(pill_rect.center() - Vec2::new(tsz.x / 2.0, tsz.y / 2.0), galley, tok.accent);
                                 }
                             });
@@ -542,13 +536,13 @@ impl eframe::App for PopupApp {
                                     let (num_rect, _) = ui.allocate_exact_size(Vec2::new(18.0, 22.0), Sense::hover());
                                     let num_galley = ui
                                         .painter()
-                                        .layout_no_wrap((i + 1).to_string(), egui::FontId::proportional(14.5 * s), tok.accent);
+                                        .layout_no_wrap((i + 1).to_string(), egui::FontId::proportional(14.5), tok.accent);
                                     ui.painter().galley(num_rect.min + Vec2::new(4.0, 1.5), num_galley, tok.accent);
                                     ui.add_space(2.0);
                                     let avail_w = ui.available_width();
                                     let galley = ui.painter().layout(
                                         meaning.definition.to_string(),
-                                        egui::FontId::proportional(14.5 * s),
+                                        egui::FontId::proportional(14.5),
                                         tok.text_meaning,
                                         avail_w,
                                     );
@@ -562,7 +556,7 @@ impl eframe::App for PopupApp {
                                     let ex_pad = 12.0;
                                     let galley = ui.painter().layout(
                                         example.to_string(),
-                                        egui::FontId::proportional(13.0 * s),
+                                        egui::FontId::proportional(13.0),
                                         tok.text_secondary,
                                         content_w - 2.0 * ex_pad - 8.0,
                                     );
@@ -587,7 +581,7 @@ impl eframe::App for PopupApp {
                             if !self.entry.synonyms.is_empty() {
                                 ui.add_space(20.0);
                                 ui.add(egui::Label::new(
-                                    egui::RichText::new("동의어").size(12.0 * s).strong().color(tok.text_muted),
+                                    egui::RichText::new("동의어").size(12.0).strong().color(tok.text_muted),
                                 ));
                                 ui.add_space(8.0);
                                 ui.horizontal_wrapped(|ui| {
@@ -596,7 +590,7 @@ impl eframe::App for PopupApp {
                                     for syn in &self.entry.synonyms {
                                         let tsz = ui
                                             .painter()
-                                            .layout_no_wrap(syn.to_string(), egui::FontId::proportional(13.0 * s), tok.accent)
+                                            .layout_no_wrap(syn.to_string(), egui::FontId::proportional(13.0), tok.accent)
                                             .size();
                                         let (chip_rect, resp) = ui.allocate_exact_size(Vec2::new(tsz.x + 20.0, 26.0), Sense::click());
                                         let hovered = resp.hovered();
@@ -607,7 +601,7 @@ impl eframe::App for PopupApp {
                                         );
                                         let galley = ui
                                             .painter()
-                                            .layout_no_wrap(syn.to_string(), egui::FontId::proportional(13.0 * s), tok.accent);
+                                            .layout_no_wrap(syn.to_string(), egui::FontId::proportional(13.0), tok.accent);
                                         ui.painter().galley(chip_rect.center() - Vec2::new(tsz.x / 2.0, tsz.y / 2.0), galley, tok.accent);
                                         if resp.clicked() {
                                             tap = Some(syn.clone());
@@ -623,11 +617,11 @@ impl eframe::App for PopupApp {
                         ui.painter().hline(foot_rect.x_range(), foot_rect.min.y, egui::Stroke::new(1.0, tok.hairline));
                         ui.horizontal(|ui| {
                             ui.add(egui::Label::new(
-                                egui::RichText::new("출처 · 표준국어대사전 (NIKL)").size(12.0 * s).color(tok.text_muted),
+                                egui::RichText::new("출처 · 표준국어대사전 (NIKL)").size(12.0).color(tok.text_muted),
                             ));
                             ui.with_layout(egui::Layout::right_to_left(Align::TOP), |ui| {
                                 ui.add(egui::Label::new(
-                                    egui::RichText::new(self.footer_right.clone()).size(12.0 * s).color(tok.text_muted),
+                                    egui::RichText::new(self.footer_right.clone()).size(12.0).color(tok.text_muted),
                                 ));
                             });
                         });
@@ -670,7 +664,7 @@ impl eframe::App for PopupApp {
                     let thumb_h = (viewport_h * viewport_h / self.content_h).clamp(24.0, viewport_h);
                     let travel = (viewport_h - thumb_h).max(0.0);
                     let frac = self.scroll_y / max_scroll;
-                    let thumb_x = pad_x + text_w - 8.0 * s;
+                    let thumb_x = pad_x + text_w - 8.0;
                     let thumb_y = content_y + frac * travel;
                     ui.painter().rect(
                         Rect::from_min_size(
@@ -758,12 +752,11 @@ pub fn run_popup(
     scroll_hint: Option<f32>,
     initial_position: Option<Pos2>,
     dark_theme: bool,
-    font_scale: f32,
 ) -> eframe::Result<()> {
     let mut vb = egui::ViewportBuilder::default()
         .with_inner_size(Vec2::new(
-            CARD_W * font_scale,
-            CARD_H_FALLBACK * font_scale,
+            CARD_W,
+            CARD_H_FALLBACK,
         ))
         .with_decorations(false)
         .with_always_on_top()
@@ -786,7 +779,7 @@ pub fn run_popup(
         app_name,
         opts,
         Box::new(|cc| {
-            Ok(Box::new(PopupApp::new(cc, position, entry, candidates, callback, footer_right, debug, scroll_hint, initial_position, dark_theme, font_scale)))
+            Ok(Box::new(PopupApp::new(cc, position, entry, candidates, callback, footer_right, debug, scroll_hint, initial_position, dark_theme)))
         }),
     )
 }

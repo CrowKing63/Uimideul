@@ -3,7 +3,7 @@
 //! 더미 데이터로 실제 스택에서 렌더링되는 설정 창.
 //! - 표준 타이틀바 (제목 "설정" + 우상단 × 닫기), 일반 포커스 창
 //! - 팝업 카드와 같은 디자인 토큰 공유 (src/tokens.rs) — 밝음/어둠/시스템 따르기
-//! - 항목: 단축키 / 테마 / 자동 시작 / 팝업 위치 / 팝업 글자 크기 (design-tray-settings.md §2)
+//! - 항목: 단축키 / 테마 / 자동 시작 / 팝업 위치 (design-tray-settings.md §2)
 //! - 푸터: 앱 종료 + 버전 표기
 //!
 //! 샘플 편의: 테마 "시스템 따르기"는 UIMIDEUL_THEME 환경 변수를 프록시로 사용한다.
@@ -99,7 +99,6 @@ impl PositionSel {
 struct SettingsApp {
     theme: ThemeSel,
     auto_start: bool,
-    font_scale: usize, // 0=100%, 1=125%, 2=150%
     position: PositionSel,
     hotkey: String,
     recording: bool,
@@ -111,16 +110,11 @@ impl SettingsApp {
         Self {
             theme: ThemeSel::System,
             auto_start: false,
-            font_scale: 0,
             position: PositionSel::Center,
             hotkey: "Ctrl+Alt+S".to_string(),
             recording: false,
             conflict: false,
         }
-    }
-
-    fn scale(&self) -> f32 {
-        [1.0, 1.25, 1.5][self.font_scale]
     }
 
 
@@ -453,7 +447,7 @@ impl eframe::App for MainApp {
         self.inner.capture_hotkey(&ctx);
 
         let tok = tokens::tokens(self.inner.theme.is_dark());
-        let s = 1.0; // 고정 chrome — 샘플 전용 (글자 크기 세그먼트는 상태 시연만)
+        let s = 1.0; // 고정 chrome — 샘플 전용
 
         // 배경 — 창 전체를 카드 배경으로 채움
         root_ui
@@ -577,33 +571,6 @@ impl eframe::App for MainApp {
                     },
                 );
                 y += row_h + gap;
-
-                // ── 글자 크기 행 ──
-                paint_row(
-                    ui,
-                    egui::Rect::from_min_max(
-                        egui::Pos2::new(rect.left(), y),
-                        egui::Pos2::new(rect.right(), y + row_h),
-                    ),
-                    label_w,
-                    "글자 크기",
-                    "팝업 타이포그래피 스케일",
-                    s,
-                    &tok,
-                    |ctrl_ui| {
-                        let width = ctrl_ui.available_width();
-                        if let Some(i) = segmented(
-                            ctrl_ui,
-                            &tok,
-                            &["100%", "125%", "150%"],
-                            self.inner.font_scale,
-                            width,
-                            s,
-                        ) {
-                            self.inner.font_scale = i;
-                        }
-                    },
-                );
 
                 // ── 푸터: 하단 고정 ──
                 let foot_h = 44.0;

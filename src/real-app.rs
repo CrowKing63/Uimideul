@@ -4,8 +4,9 @@
 //! - Ctrl+Alt+Q: 종료 (조작하지 않는 조합 고정)
 //! - 트레이 아이콘: 좌클릭(또는 "설정" 메뉴) → 설정 창
 //! - 설정 창 닫힘 → config 다시 로드 → 캡처 단축키 재등록 + 자동 시작 적용
-//! - config.json (exe 옆, portable): 위치/테마/글자 크기/단축키/자동 시작 반영
+//! - config.json (exe 옆, portable): 위치/테마/단축키/자동 시작 반영
 
+#![windows_subsystem = "windows"]
 #![allow(non_snake_case)]
 
 #[path = "popup-card.rs"]
@@ -85,6 +86,8 @@ static CAPTURED: Mutex<Option<(String, isize)>> = Mutex::new(None);
 
 const ID_CAPTURE: i32 = 1;
 const ID_QUITS: i32 = 2;
+// 설정 자식의 종료 코드: 0/기타는 "정상 닫힘", SETTINGS_EXIT_QUIT_CODE는 "앱 종료 요청"
+const SETTINGS_EXIT_QUIT_CODE: i32 = 42;
 
 fn quit_requested() -> bool {
     QUIT.load(Ordering::Relaxed) || settings::QUIT_REQUESTED.load(Ordering::Relaxed)
@@ -317,9 +320,8 @@ fn show_popup(text: &str, fg_hwnd: HWND, cfg: &Config) {
     let size_h = ((mi.rcMonitor.bottom - mi.rcMonitor.top) as f32) / dpi_scale;
     let origin = (mi.rcMonitor.left as f32 / dpi_scale, mi.rcMonitor.top as f32 / dpi_scale);
 
-    let win_scale = settings::font_scale(cfg.font_scale_idx);
-    let win_w = CARD_W * win_scale;
-    let win_h = CARD_H_FALLBACK * win_scale;
+    let win_w = CARD_W;
+    let win_h = CARD_H_FALLBACK;
     let outer = popup_outer(cfg_position(cfg), win_w, win_h, origin, (size_w, size_h));
 
     // 데이터 조회
@@ -349,7 +351,6 @@ fn show_popup(text: &str, fg_hwnd: HWND, cfg: &Config) {
     let debug = std::env::var("UIMIDEUL_DEBUG").map(|v| v == "1").unwrap_or(false);
     let footer = "× 로 닫기 · Ctrl+Alt+Q 종료".to_string();
     let dark = settings::dark_theme(cfg);
-    let scale = win_scale;
 
     IN_POPUP.store(true, Ordering::Relaxed);
     let initial = Some(outer);
@@ -364,7 +365,6 @@ fn show_popup(text: &str, fg_hwnd: HWND, cfg: &Config) {
         None,
         initial,
         dark,
-        scale,
     );
     IN_POPUP.store(false, Ordering::Relaxed);
     log("show_popup 종료");
@@ -443,6 +443,11 @@ fn main() -> Result<()> {
         log("자식 모드: --settings");
         settings::run_settings().ok();
         log("설정 창 종료");
+        if settings::QUIT_REQUESTED.load(Ordering::Relaxed) {
+            // 자식이 자체 프로세스 내에서 set한 종료 요청이 메인 프로세스에 안 전달됨
+            // (멀티 프로세스 구조) — 종료 코드로 부모에게 전달해 메인 앱을 종료시킨다.
+            std::process::exit(SETTINGS_EXIT_QUIT_CODE);
+        }
         return Ok(());
     }
     if args.len() >= 3 && args[1] == "--popup" {
@@ -595,8 +600,13 @@ fn main() -> Result<()> {
             let settings_child = SETTINGS_CHILD.lock().unwrap().take();
             if let Some(mut child) = settings_child {
                 match child.try_wait() {
-                    Ok(Some(_)) => {
-                        log("설정 프로세스 종료 감지 → config 재로드");
+                    Ok(Some(status)) => {
+                        if status.code() == Some(SETTINGS_EXIT_QUIT_CODE) {
+                            log("설정 창 종료 요청 → 앱 종료");
+                            QUIT.store(true, Ordering::Relaxed);
+                        } else {
+                            log("설정 프로세스 종료 감지 → config 재로드");
+                        }
                         cfg = settings::load_config();
                         register_capture_hotkey(hwnd, &cfg).ok();
                         if let Ok(exe) = std::env::current_exe() {
@@ -634,6 +644,17 @@ fn main() -> Result<()> {
         }
 
         // 정리
+        // 트레이 메뉴/핫키로 종료할 땐 열려 있는 자식 프로세스(설정·팝업)를 직접 죽여야 한다
+        // — 자식은 메인이 죽어도 살아남아 설정 창이 그대로 남는다.
+        if let Some(mut child) = SETTINGS_CHILD.lock().unwrap().take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if let Some(mut child) = POPUP_CHILD.lock().unwrap().take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+
         let _ = UnregisterHotKey(Some(hwnd), ID_CAPTURE);
         let _ = UnregisterHotKey(Some(hwnd), ID_QUITS);
 
