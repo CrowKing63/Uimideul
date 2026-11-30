@@ -70,8 +70,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, GetMessageW,
-    PeekMessageW, PostQuitMessage, RegisterClassW, TranslateMessage, PM_REMOVE,
-    WM_DESTROY, WM_HOTKEY, MSG, WNDCLASSW, WNDCLASS_STYLES, WINDOW_EX_STYLE, WINDOW_STYLE,
+    GetWindowTextW, GetWindowThreadProcessId, PeekMessageW, PostQuitMessage, RegisterClassW,
+    TranslateMessage, PM_REMOVE, WM_DESTROY, WM_HOTKEY, MSG, WNDCLASSW, WNDCLASS_STYLES,
+    WINDOW_EX_STYLE, WINDOW_STYLE,
 };
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
 
@@ -211,34 +212,17 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
     }
 }
 
-fn capture_text() -> std::result::Result<(String, HWND), String> {
-    let automation: IUIAutomation = unsafe {
-        CoCreateInstance(&CUIAutomation, None::<&IUnknown>, CLSCTX_INPROC_SERVER).ok()
-    }
-    .ok_or_else(|| {
-        "이 화면에서는 선택 텍스트를 읽을 수 없습니다. 텍스트가 있는 앱에서 다시 시도해 주세요.".to_string()
-    })?;
-
-    let elem: IUIAutomationElement = unsafe { automation.GetFocusedElement() }.map_err(|_| {
-        "이 화면에서는 선택 텍스트를 읽을 수 없습니다. 텍스트가 있는 앱에서 다시 시도해 주세요.".to_string()
-    })?;
-
+fn element_selection_text(elem: &IUIAutomationElement) -> std::result::Result<String, String> {
     let pattern: IUIAutomationTextPattern = unsafe {
         elem.GetCurrentPatternAs(UIA_TextPatternId)
     }
-    .map_err(|_| {
-        "이 화면에서는 선택 텍스트를 읽을 수 없습니다. 텍스트가 있는 앱에서 다시 시도해 주세요.".to_string()
-    })?;
+    .map_err(|e| format!("패턴 실패: {e}"))?;
 
-    let ranges = unsafe { pattern.GetSelection() }.map_err(|_| {
-        "이 화면에서는 선택 텍스트를 읽을 수 없습니다. 텍스트가 있는 앱에서 다시 시도해 주세요.".to_string()
-    })?;
-    let len = unsafe { ranges.Length() }.unwrap_or(0);
-    if len == 0 {
-        return Err("선택된 텍스트가 비어 있습니다. 텍스트를 선택하고 단축키를 눌러 주세요.".to_string());
-    }
+    let ranges = unsafe { pattern.GetSelection() }
+        .map_err(|e| format!("선택 획득 실패: {e}"))?;
 
     let mut text = String::new();
+    let len = unsafe { ranges.Length() }.unwrap_or(0);
     for i in 0..len {
         if let Ok(r) = unsafe { ranges.GetElement(i) } {
             if let Ok(bstr) = unsafe { r.GetText(i32::MAX) } {
@@ -246,17 +230,78 @@ fn capture_text() -> std::result::Result<(String, HWND), String> {
             }
         }
     }
+    Ok(text)
+}
 
-    let text = text.trim().to_string();
-    if text.is_empty() {
-        return Err("선택된 텍스트가 비어 있습니다. 텍스트를 선택하고 단축키를 눌러 주세요.".to_string());
+fn capture_text() -> std::result::Result<(String, HWND), String> {
+    let automation: IUIAutomation = unsafe {
+        CoCreateInstance(&CUIAutomation, None::<&IUnknown>, CLSCTX_INPROC_SERVER).ok()
     }
-    if text.chars().any(|c| c.is_whitespace()) {
+    .ok_or_else(|| {
+        log("캡처: IUIAutomation 생성 실패");
+        "이 화면에서는 선택 텍스트를 읽을 수 없습니다. 텍스트가 있는 앱에서 다시 시도해 주세요.".to_string()
+    })?;
+    log("캡처: IUIAutomation OK");
+
+    let fg = unsafe { GetForegroundWindow() };
+    let mut title_buf = vec![0u16; 512];
+    let n = unsafe { GetWindowTextW(fg, &mut title_buf) };
+    let title = String::from_utf16(&title_buf[..n.max(0) as usize]).unwrap_or_default();
+    let mut fg_pid: u32 = 0;
+    unsafe { GetWindowThreadProcessId(fg, Some(&mut fg_pid)) };
+    log(&format!("캡처: foreground hwnd={:?} pid={} title={:?}", fg, fg_pid, title));
+
+    let elem: IUIAutomationElement = unsafe { automation.GetFocusedElement() }.map_err(|e| {
+        log(&format!("캡처: GetFocusedElement 실패: {e}"));
+        "이 화면에서는 선택 텍스트를 읽을 수 없습니다. 텍스트가 있는 앱에서 다시 시도해 주세요.".to_string()
+    })?;
+
+    let walker = unsafe { automation.ControlViewWalker() }.ok();
+    log(&format!("캡처: tree walker {}", if walker.is_some() { "OK" } else { "실패" }));
+
+    let mut node = Some(elem);
+    let mut depth = 0u32;
+    let mut last_whitespace_text: Option<String> = None;
+
+    while let Some(el) = node {
+        if depth >= 12 {
+            log("캡처: 조상 탐색 깊이 상한(12) — 중단");
+            break;
+        }
+        let name = unsafe { el.CurrentName() }.map(|s| s.to_string()).unwrap_or_default();
+        let ctype = unsafe { el.CurrentControlType() }.map(|c| c.0).unwrap_or(0);
+        let pid = unsafe { el.CurrentProcessId() }.unwrap_or(-1);
+        log(&format!("캡처: 후보(depth={}) name={:?} controlType={} pid={}", depth, name, ctype, pid));
+
+        match element_selection_text(&el) {
+            Ok(raw) => {
+                let text = raw.trim().to_string();
+                log(&format!("캡처: 후보 선택 추출 ({}자)", text.chars().count()));
+                if !text.is_empty() && !text.chars().any(|c| c.is_whitespace()) {
+                    let fg_hwnd = unsafe { GetForegroundWindow() };
+                    log(&format!("캡처: 성공 (depth={})", depth));
+                    return Ok((text, fg_hwnd));
+                }
+                if !text.is_empty() {
+                    log(&format!("캡처: 후보 선택은 있으나 규칙 위반 ({:?})", text));
+                    last_whitespace_text = Some(text);
+                }
+            }
+            Err(e) => {
+                log(&format!("캡처: 후보 실패: {}", e));
+            }
+        }
+
+        node = walker.as_ref().and_then(|w| unsafe { w.GetParentElement(&el).ok() });
+        depth += 1;
+    }
+
+    if last_whitespace_text.is_some() {
+        log("캡처: 후보 선택만 공백 포함이었음");
         return Err("선택은 한 단어여야 합니다. 공백이 포함된 선택은 조회하지 않습니다.".to_string());
     }
-
-    let fg_hwnd = unsafe { GetForegroundWindow() };
-    Ok((text, fg_hwnd))
+    log("캡처: 모든 후보가 실패");
+    Err("이 화면에서는 선택 텍스트를 읽을 수 없습니다. 텍스트가 있는 앱에서 다시 시도해 주세요.".to_string())
 }
 
 const POPUP_MARGIN: f32 = 28.0;
