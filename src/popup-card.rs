@@ -1,23 +1,9 @@
-//! 의미들 — 팝업 카드 렌더러 (샘플·실앱 공유 모듈)
-//!
-//! 샘플(`의미들-샘플` — src/main.rs)과 실앱(`의미들` — src/real-app.rs)이 이 모듈을 공유한다.
-//! - 무경계선·투명·항상-최상위 윈도우, WS_EX_NOACTIVATE(포커스 비탈취) + WS_EX_TOOLWINDOW
-//! - 닫기: × 버튼 클릭 또는 Esc — NOACTIVATE 창이라 키 이벤트를 수신하지 못하므로 GetAsyncKeyState로 폴링
-//! - 카드: 라운딩 모서리, **최대 높이 한도 + 내부 스크롤** (모니터 높이의 65%)
-//! - 헤더(단어 + ×) 고정 핀, 품사 배지·의미 목록·동의어·푸터는 스크롤 영역
-//!
-//! 페이지 모드:
-//! - 엔트리 모드 — 단어 → 뜻풀이/예문/동의어 카드. 동의어 칩 클릭 → 해당 항목으로 교체.
-//! - 후보 모드 (§5.2) — 복합어 분할로 2개 이상 후보: 헤드워드는 원래 선택 단어 유지,
-//!   가운데 라벨 "단어를 선택해 보세요", 하단 칩 목록 (최대 8개 + "…"). 칩 클릭 → 엔트리 교체.
-//! - 단어 없음 — 엔트리가 None일 때 노트만 렌더링.
 
 use eframe::NativeOptions;
 use egui::{
     Align, Color32, PointerButton, Pos2, Rect, Sense, StrokeKind, UiBuilder, Vec2, ViewportCommand,
 };
 
-// ─────────────────────────── 데이터 타입 ───────────────────────────
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Meaning {
@@ -31,7 +17,6 @@ pub struct Entry {
     pub pos: Vec<String>,
     pub meanings: Vec<Meaning>,
     pub synonyms: Vec<String>,
-    /// 항목 없음 플래그 — 카드는 노트만 렌더링한다
     pub notfound: bool,
 }
 
@@ -47,10 +32,8 @@ impl Entry {
     }
 }
 
-/// 칩 클릭 콜백 — 해당 단어의 엔트리를 돌려준다 (없으면 단어 없음 엔트리)
 pub type WordLookup = Box<dyn FnMut(&str) -> Entry + Send>;
 
-// ─────────────────────────── 위치 ───────────────────────────
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PopupPosition {
@@ -61,7 +44,6 @@ pub enum PopupPosition {
     BottomRight,
 }
 
-/// UIMIDEUL_POSITION 환경 변수에서 파생 (샘플 편의 — 실앱은 기본 중앙)
 pub fn position_from_env() -> PopupPosition {
     match std::env::var("UIMIDEUL_POSITION")
         .map(|v| v.to_ascii_lowercase())
@@ -75,7 +57,6 @@ pub fn position_from_env() -> PopupPosition {
     }
 }
 
-/// 위치를 정해서 창의 외곽 좌표 반환 (모니터 크기 기준)
 fn popup_outer(pos: PopupPosition, win_w: f32, win_h: f32, msize: egui::Vec2) -> egui::Pos2 {
     const MARGIN: f32 = 16.0;
     match pos {
@@ -93,7 +74,6 @@ fn popup_outer(pos: PopupPosition, win_w: f32, win_h: f32, msize: egui::Vec2) ->
     }
 }
 
-// ── DWM: 무경계선 투명 창에 붙는 시스템 그림자·테두리 제거 ──
 #[cfg(target_os = "windows")]
 mod dwm {
     use std::os::raw::c_void;
@@ -107,14 +87,12 @@ mod dwm {
         pub cy_bottom_window: i32,
     }
 
-    // -1 마진 = 클라이언트 영역으로 프레임을 확장 → DWM 그림자/테두리 그려지지 않음
     #[link(name = "dwmapi")]
     extern "system" {
         pub fn DwmExtendFrameIntoClientArea(
             hwnd: *mut c_void,
             margins: *const DwmMargins,
         ) -> i32;
-        // attr 34 = DWMWA_BORDER_COLOR (Win11) — 0xFFFFFFFE(NONE)로 회색 테두리 제거
         pub fn DwmSetWindowAttribute(
             hwnd: *mut c_void,
             attr: u32,
@@ -123,7 +101,6 @@ mod dwm {
         ) -> i32;
     }
 
-    // winit의 1px 스트립을 없애려면 프레임 재계산이 필요
     #[link(name = "user32")]
     extern "system" {
         pub fn SetWindowPos(
@@ -137,10 +114,8 @@ mod dwm {
         ) -> bool;
     }
 
-    // WS_EX_NOACTIVATE — 창이 절대 활성(포커스) 창이 되지 않음 (툴팁 방식)
     pub const GWL_EXSTYLE: i32 = -20;
     pub const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
-    // WS_EX_TOOLWINDOW — 작업표시줄/Alt+Tab에서 제외
     pub const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 
     #[link(name = "user32")]
@@ -149,7 +124,7 @@ mod dwm {
         pub fn SetWindowLongPtrW(hwnd: *mut c_void, index: i32, new_style: isize) -> isize;
     }
 
-    pub const SWP_RECALC_FRAME: u32 = 0x0217; // NOMOVE|NOSIZE|NOZORDER|NOACTIVATE|FRAMECHANGED
+    pub const SWP_RECALC_FRAME: u32 = 0x0217;
 
     pub const NO_SHADOW: DwmMargins = DwmMargins {
         cx_left_window: -1,
@@ -158,14 +133,12 @@ mod dwm {
         cy_bottom_window: -1,
     };
 
-    // NOACTIVATE 창은 포커스 키 이벤트를 받지 못한다 — Esc는 GetAsyncKeyState로 폴링해야 한다
     #[link(name = "user32")]
     extern "system" {
         pub fn GetAsyncKeyState(vkey: i32) -> i16;
     }
 }
 
-/// Windows: VK 키 상태 (key down은 high bit 기준)
 #[cfg(target_os = "windows")]
 unsafe fn get_async_key_state(vkey: i32) -> bool {
     (dwm::GetAsyncKeyState(vkey) as u16 & 0x8000) != 0
@@ -178,22 +151,16 @@ unsafe fn get_async_key_state(_vkey: i32) -> bool {
 
 const VK_ESCAPE: i32 = 0x1B;
 
-// 레이아웃 상수 (논리 픽셀)
-pub const CARD_W: f32 = 392.0; // 카드 폭
+pub const CARD_W: f32 = 392.0;
 pub const CARD_RADIUS: f32 = 16.0;
 const PAD_X: f32 = 22.0;
 const PAD_TOP: f32 = 20.0;
 const PAD_BOTTOM: f32 = 18.0;
-/// 헤더(단어 + ×) 고정 높이
 const HEADER_H: f32 = 34.0;
-/// 카드 최대 높이 캡 비율 — 모니터 높이의 65% (docs/design-popup-card.md §7)
 const CARD_CAP_RATIO: f32 = 0.65;
-/// 모니터 크기를 아직 모르는 첫 프레임용 폴백
 pub const CARD_H_FALLBACK: f32 = 320.0;
-/// 복합어 후보 최대 표시 개수 (§5.2 — 측정상 최대 후보 3, 8개 캡으로 여유)
 pub const MAX_CANDIDATES: usize = 8;
 
-// ─────────────────────────── 앱 ───────────────────────────
 
 #[derive(Clone, Copy)]
 struct DragState {
@@ -201,12 +168,10 @@ struct DragState {
     start_outer: Pos2,
 }
 
-/// 팝업 카드 앱 — 샘플과 실앱이 같은 렌더러·상태 머신을 공유
 pub struct PopupApp {
     position: PopupPosition,
     entry: Entry,
     candidates: Option<Vec<String>>,
-    /// 후보 모드에서 헤드워드(원래 선택 단어) — 그 외엔 entry.word와 동일
     title: String,
     callback: Option<WordLookup>,
     footer_right: String,
@@ -221,14 +186,10 @@ pub struct PopupApp {
     hwnd: Option<isize>,
     last_outer: Option<Pos2>,
     user_dragged: bool,
-    /// true면 실앱처럼 외부에서 위치를 지정 — 중앙 정렬/재중앙 스킵
     skip_position: bool,
-    /// 다크 테마 여부
     dark_theme: bool,
-    /// notice 모드 — Some(메시지)면 안내 메시지 카드로 렌더링하고 3초 후 자동 닫기
     notice: Option<String>,
     notice_started: Option<std::time::Instant>,
-    /// Esc 폴링 edge-trigger 상태
     esc_down: bool,
 }
 

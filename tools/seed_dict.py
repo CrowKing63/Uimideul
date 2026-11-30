@@ -21,8 +21,6 @@ import re
 import tempfile
 import xml.etree.ElementTree as ET
 
-# XML 1.0 규격 위반 제어문자 (허용: #x9 #xA #xD #x20-#xD7FF …). 원본 덤프에 섞여 있다
-# (krdict 001.xml의 0x08 한 줄에서 실측 오류).
 BAD_CHARS = re.compile(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 @contextlib.contextmanager
@@ -127,7 +125,6 @@ def feat_vals(elem, att):
     return out
 
 
-# ─── stdict (표준국어대사전) ────────────────────────────────────────────────
 
 def parse_stdict_item(item):
     """-> (entry, senses[]) ; senses = {sense_no, pos, definition, examples, relations[]}"""
@@ -184,7 +181,6 @@ def parse_stdict_item(item):
     )
 
 
-# ─── opendict (우리말샘) ─────────────────────────────────────────────────────
 
 def parse_opendict_item(item):
     word_info = item.find("wordInfo")
@@ -231,7 +227,6 @@ def parse_opendict_item(item):
     )
 
 
-# ─── krdict (한국어기초사전) ─────────────────────────────────────────────────
 
 def parse_krdict_entry(item):
     word = feat_val(item, "writtenForm")
@@ -246,7 +241,7 @@ def parse_krdict_entry(item):
         sense_no = (sense.get("val") or "").strip() or None
         s_data = {
             "sense_no": sense_no,
-            "pos": None,  # sense 단위 품사는 없음 (표제어 단위 partOfSpeech)
+            "pos": None,
             "definition": feat_val(sense, "definition"),
             "examples": [],
             "relations": [],
@@ -272,7 +267,6 @@ def parse_krdict_entry(item):
     )
 
 
-# ─── 공통 파이프라인 ─────────────────────────────────────────────────────────
 
 def main():
     parser = argparse.ArgumentParser(description="사전 XML 시드 데이터 생성 (stdict/opendict/krdict)")

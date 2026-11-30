@@ -80,10 +80,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # MSIX (Microsoft Store) package — a workflow artifact only, NOT a Release asset.
-  # The user downloads this from the Actions tab; it never appears on the Release page,
-  # and it is not published. (Unsigned; Microsoft re-signs it at Store submission.)
-  # The dictionary data (data/ko_dict.db) is bundled with attribution (LICENSE-DATA.md).
   msix:
     runs-on: windows-latest
 

@@ -1,7 +1,6 @@
 import os, glob
 from PIL import Image, ImageDraw, ImageFont
 
-# reuse the exact c2 design from the concepts script
 VIOLET = (124, 58, 237, 255)
 LAVENDER = (196, 181, 253, 255)
 WHITE = (255, 255, 255, 255)

@@ -10,14 +10,12 @@ import sqlite3
 import sys
 import json
 
-# 조사 — 긴 것부터 검사한다 ("께서" > "은"처럼 앞에 있는 걸 우선)
 PARTICLES = [
     "께서", "처럼", "부터", "까지", "조차", "마저", "에서",
     "에게", "한테", "으로", "지만", "로", "와", "과", "께",
     "은", "는", "의", "이", "가", "을", "를", "에", "만", "도",
 ]
 
-# 어미 — 긴 것부터 검사 ("었어" > "었다" 가 되므로 긴 것 먼저)
 ENDINGS = [
     "었다", "았다", "였다", "었어", "았어", "였어",
     "으면", "는다", "ㄴ다", "고",
@@ -42,14 +40,12 @@ def candidate_fallbacks(word):
         seen.add(candidate)
         yield candidate, strategy
 
-    # 1) 조사 제거 — 긴 것부터 시도 (후보 길이 2자 이상)
     for p in PARTICLES:
         if word.endswith(p):
             stem = word[:-len(p)]
             if len(stem) >= 2:
                 yield from emit(stem, f'조사 제거 ("{p}" 제거)')
 
-    # 2) 어미 복원 — 어미 제거 + "다" 복원
     for suf in ENDINGS:
         if word.endswith(suf):
             stem = word[:-len(suf)]

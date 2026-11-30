@@ -1,35 +1,17 @@
-//! 의미들 (Uimideul) — Phase 1 러스트 포팅 (조사/어미 폴백 + 복합어 분할 후보)
-//!
-//! 근거:
-//! - 폴백 체인: docs/research-morphological-analysis.md §6 (Phase 1 구현 명세)
-//!   — 정확 일치 → 조사 제거 → 어미 복원 (순서 고정), Python 참고 구현: tools/lookup_dict.py
-//! - 복합어 분할 후보: docs/design-popup-card.md §5.2 (확정 2026-11-28)
-//!   — 정확·조사·어미 폴백이 전부 실패할 때만 작동. 그룹은 최소 2자, 1자 그룹 기각.
-//!   후보는 중복 제거(순서 유지) → (글자 수 많은 순, 같은 길이는 가나다순 — 초성→중성→종성 코드포인트 비교) 정렬.
-//!   UI 상한 8개는 호출자 책임 — 여기서는 전체 목록을 반환한다.
-//!
-//! 구조:
-//! - 순수 로직(DB 무관)은 항상 컴파일·테스트된다 (`cargo test --lib --no-default-features`).
-//! - DB 연동(정확 조회·후보 DB 검증·전체 lookup)은 `db` 피처(기본) 뒤에 있다.
 
-/// 조사 — 긴 것부터 검사 (Python `tools/lookup_dict.py` PARTICLES와 동일)
 pub const PARTICLES: &[&str] = &[
     "께서", "처럼", "부터", "까지", "조차", "마저", "에서",
     "에게", "한테", "으로", "지만", "로", "와", "과", "께",
     "은", "는", "의", "이", "가", "을", "를", "에", "만", "도",
 ];
 
-/// 어미 — 긴 것부터 검사 (Python ENDINGS와 동일)
 pub const ENDINGS: &[&str] = &[
     "었다", "았다", "였다", "었어", "았어", "였어",
     "으면", "는다", "ㄴ다", "고",
 ];
 
-/// 분할 그룹의 최소 자수 (§5.2: 1자 그룹은 거짓 확인 위주라 기각)
 pub const MIN_GROUP_SYLLABLES: usize = 2;
 
-/// 조사 제거 → 어미 복원 순차 후보 생성 (Python `candidate_fallbacks`와 동일 순서·규칙)
-/// 반환: (후보 단어, 전략 라벨) — 중복 제거(순서 유지)
 pub fn candidate_fallbacks(word: &str) -> Vec<(String, &'static str)> {
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
@@ -153,14 +135,11 @@ pub enum LookupOutcome {
     Exact(String),
     /// 폴백 스택에 의해 매칭된 단어 + 전략
     Fallback(String, &'static str),
-    /// 분할 후보 — 0개는 NotFound로 호출자가 처리
     Compound(Vec<String>),
-    /// 정확·조사·어미·분할 전부 실패
     NotFound,
 }
 
 impl LookupOutcome {
-    /// 후보 단어(또는 매칭 단어) 목록 반환
     pub fn matched_words(&self) -> Vec<String> {
         match self {
             LookupOutcome::Exact(w) => vec![w.clone()],
@@ -171,28 +150,22 @@ impl LookupOutcome {
     }
 }
 
-/// 순수 조회 결과 생성 — DB 무관 판정만 수행한다.
-/// `exact_hit`: 정확 조회 결과; `fallback_exists`: 폴백 후보 판정;
-/// `group_exists`: 복합어 그룹 판정.
 pub fn lookup_pure(
     word: &str,
     exact_hit: bool,
     fallback_exists: &dyn Fn(&str) -> bool,
     group_exists: &dyn Fn(&str) -> bool,
 ) -> LookupOutcome {
-    // 1) 정확 일치
     if exact_hit {
         return LookupOutcome::Exact(word.to_string());
     }
 
-    // 2) 조사/어미 폴백 — 순서 고정
     for (candidate, strategy) in candidate_fallbacks(word) {
         if fallback_exists(&candidate) {
             return LookupOutcome::Fallback(candidate, strategy);
         }
     }
 
-    // 3) 복합어 분할 — 후보 2개 이상이면 목록으로 반환 (UI가 1개면 자동 전환)
     let candidates = compound_candidates_with(word, group_exists);
     if candidates.is_empty() {
         LookupOutcome::NotFound
@@ -201,11 +174,9 @@ pub fn lookup_pure(
     }
 }
 
-// ── db 피처 — SQLite 연동 (Toolchain 복구 후 활성화) ──────────────
 #[cfg(feature = "db")]
 use rusqlite::{Connection, OptionalExtension};
 
-/// 정확 일치 조회 — `entries.headword = ?` (krdict 정제본 스키마: entries.headword)
 #[cfg(feature = "db")]
 pub fn exact_query(conn: &Connection, word: &str) -> bool {
     conn.query_row(
@@ -218,13 +189,11 @@ pub fn exact_query(conn: &Connection, word: &str) -> bool {
     .is_some()
 }
 
-/// 복합어 분할 후보 — DB 판정 래퍼
 #[cfg(feature = "db")]
 pub fn compound_candidates(conn: &Connection, word: &str) -> Vec<String> {
     compound_candidates_with(word, &|w| exact_query(conn, w))
 }
 
-/// 전체 조회 — 정확 → 조사/어미 폴백 → 복합어 분할 (§6 + §5.2)
 #[cfg(feature = "db")]
 pub fn lookup(conn: &Connection, word: &str) -> LookupOutcome {
     let exactly = exact_query(conn, word);
@@ -233,33 +202,23 @@ pub fn lookup(conn: &Connection, word: &str) -> LookupOutcome {
     lookup_pure(word, exactly, &fallback_ok, &group_ok)
 }
 
-/// ── 카드 데이터 조회 — 엔트리 → UI 데이터 변환 ──────────────
 
-/// 하나의 뜻 (의미) — 뜻풀이 + 대표 예문 (있으면)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MeaningData {
     pub definition: String,
     pub example: Option<String>,
 }
 
-/// 사전 항목 — UI 카드 렌더링에 필요한 전체 데이터
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntryData {
     pub word: String,
-    /// 품사 목록 (DISTINCT, entries.part_of_speech)
     pub pos: Vec<String>,
-    /// 뜻 목록 (뜻풀이 + 대표 예문)
     pub meanings: Vec<MeaningData>,
-    /// 동의어 목록 (중복 제거, 순서 유지)
     pub synonyms: Vec<String>,
 }
 
-/// `word`에 대한 카드 데이터를 조회한다.
-/// 분할/폴백 매칭된 표제어(headword) 기준으로 조회한다 (정확 일치와 동일).
-/// 항목이 하나도 없으면 `None`.
 #[cfg(feature = "db")]
 pub fn fetch_entry(conn: &Connection, word: &str) -> Option<EntryData> {
-    // 1) headword가 정확히 매칭되는 entries
     let entry_ids: Vec<i64> = {
         let mut stmt = conn
             .prepare("SELECT id FROM entries WHERE headword = ?")
@@ -271,7 +230,6 @@ pub fn fetch_entry(conn: &Connection, word: &str) -> Option<EntryData> {
         return None;
     }
 
-    // 2) 품사 (DISTINCT)
     let mut pos: Vec<String> = Vec::new();
     {
         let mut stmt = conn
@@ -287,7 +245,6 @@ pub fn fetch_entry(conn: &Connection, word: &str) -> Option<EntryData> {
         }
     }
 
-    // 3) 뜻 (senses) — entry_id로 연결, id 순 정렬
     let mut meanings: Vec<MeaningData> = Vec::new();
     {
         let mut stmt = conn
@@ -311,10 +268,8 @@ pub fn fetch_entry(conn: &Connection, word: &str) -> Option<EntryData> {
         }
     }
 
-    // 4) 동의어 (중복 제거, 순서 유지) — sense_relations(유의어) + extract_relations
     let mut synonyms: Vec<String> = Vec::new();
     {
-        // sense_relations 유의어 + extract_relations 유의어 — headword의 모든 sense의 관계
         let mut stmt = conn
             .prepare("SELECT DISTINCT r.lemma FROM sense_relations r WHERE r.type = '유의어' AND r.sense_id IN (SELECT s.id FROM senses s JOIN entries e ON s.entry_id = e.id WHERE e.headword = ?)")
             .ok()?;
@@ -340,13 +295,11 @@ pub fn fetch_entry(conn: &Connection, word: &str) -> Option<EntryData> {
             }
         }
     }
-    // 관계는 존재하지만 headword로 등록된 엔트리가 없는 동의어는 칩을 띄우지 않는다
     synonyms.retain(|lemma| exact_query(conn, lemma));
 
     Some(EntryData { word: word.to_string(), pos, meanings, synonyms })
 }
 
-/// 텍스트 → 카드 데이터 (or 분할 후보) 전체 조회
 #[cfg(feature = "db")]
 pub fn lookup_entry(conn: &Connection, word: &str) -> LookupResult {
     match lookup(conn, word) {
@@ -382,13 +335,10 @@ pub fn lookup_entry(conn: &Connection, word: &str) -> LookupResult {
     }
 }
 
-/// 조회 결과(카드 데이터 또는 분할 후보 또는 없음) — 실 UI 상태
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LookupResult {
     pub entry: Option<EntryData>,
-    /// 분할 후보 (후보가 2개 이상일 때 — 카드가 후보 목록 모드로 전환)
     pub candidates: Option<Vec<String>>,
-    /// 정확/폴백 매칭된 표제어 (복합어 후보가 아닐 때만 Some)
     pub matched_word: Option<String>,
 }
 
@@ -396,7 +346,6 @@ pub struct LookupResult {
 mod tests {
     use super::*;
 
-    // ── candidate_fallbacks: 조사/어미 체인 ──
 
     #[test]
     fn particle_strip() {
@@ -427,17 +376,14 @@ mod tests {
 
     #[test]
     fn particle_min_2_chars() {
-        // "사이" → "이"를 조사로 떼면 "사"(1자) → 제외
         let cands = candidate_fallbacks("사이");
         let words: Vec<&str> = cands.iter().map(|(w, _)| w.as_str()).collect();
         assert!(!words.contains(&"사"), "1자 stem 폐기: {:?}", words);
     }
 
-    // ── compound_candidates_with: 순수 판정 ──
 
     #[test]
     fn compound_split_2_groups() {
-        // "국제도시" — 국제·도시만 존재
         let cands = compound_candidates_with("국제도시", &|w| w == "국제" || w == "도시");
         assert_eq!(
             cands,
@@ -449,22 +395,18 @@ mod tests {
 
     #[test]
     fn compound_split_min_2_char_groups() {
-        // "사과상자" — 최소 2자 그룹이라 [사과,상자]만 가능
         let cands = compound_candidates_with("사과상자", &|w| w == "사과" || w == "상자");
         assert_eq!(cands, vec!["사과", "상자"]);
     }
 
     #[test]
     fn compound_split_dedupe_across_splits() {
-        // "사과상자먹고" (6자) — [사과,상자,먹고]/[사과상자,먹고]/[사과,상자먹고]
-        // 존재: 사과, 상자 — 같은 그룹은 한 번만
         let cands = compound_candidates_with("사과상자먹고", &|w| w == "사과" || w == "상자");
         assert_eq!(cands, vec!["사과", "상자"], "중복 제거: {:?}", cands);
     }
 
     #[test]
     fn compound_split_word_order_tie() {
-        // 국제사과도시 (6자) — 존재: 국제, 사과, 도시 — 같은 길이(2자) 가나다순
         let cands = compound_candidates_with("국제사과도시", &|w| {
             w == "국제" || w == "사과" || w == "도시"
         });
@@ -478,8 +420,6 @@ mod tests {
 
     #[test]
     fn sort_by_count_desc_then_hangul_order() {
-        // "국제사과도시" (6자) — 존재: 4자 후보 3개 + 2자 후보 3개
-        // 규칙: 글자 수 *많은* 순 (4자 → 2자), 같은 길이는 가나다순
         let cands = compound_candidates_with("국제사과도시", &|w| {
             w == "국제" || w == "도시" || w == "사과"
                 || w == "국제사과" || w == "국제도시" || w == "사과도시"
@@ -510,7 +450,6 @@ mod tests {
         assert!(cands.is_empty());
     }
 
-    // ── lookup_pure: 계약 검증 ──
 
     #[test]
     fn exact_wins() {
@@ -549,7 +488,6 @@ mod tests {
         assert_eq!(outcome, LookupOutcome::NotFound);
     }
 
-    // ── matched_words 헬퍼 ──
 
     #[test]
     fn matched_words_mapping() {
@@ -559,7 +497,6 @@ mod tests {
     }
 }
 
-// ── db 피처 테스트 (Toolchain 복구 후 — bundled sqlite3 빌드 필요) ──
 #[cfg(all(feature = "db", test))]
 mod db_tests {
     use super::*;
@@ -641,7 +578,6 @@ mod db_tests {
         assert_eq!(entry.meanings[0].example.as_deref(), Some("사과를 먹었다."));
         assert_eq!(entry.synonyms, vec!["배".to_string()], "dedupe across sources: {:?}", entry.synonyms);
 
-        // 유의어가 자기 자신인 건 제외
         let conn2 = test_conn(&["사과"]);
         conn2.execute(
             "INSERT INTO senses (id, entry_id, sense_no, definition) VALUES (1, 1, '1', '과일의 하나.')",

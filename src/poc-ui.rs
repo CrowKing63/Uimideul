@@ -1,4 +1,3 @@
-// 의미들 UIA PoC — Ctrl+Alt+S 선택 텍스트 캡처, Esc 종료
 
 #![allow(non_snake_case)]
 
@@ -85,8 +84,6 @@ fn capture_text() {
     }
 
     let mut text = String::new();
-    // 제품 명세: 모니터 결정은 포커스 있는 창의 모니터에서 얻는다 (design-popup-card.md §7,
-    // 2026-11-27 변경 — 직전 선택 rect 방식 폐기). 선택 rect는 캡처 검증 목적으로만 남긴다.
     let mut union_rect: Option<RECT> = None;
     for i in 0..len {
         if let Ok(r) = unsafe { ranges.GetElement(i) } {
@@ -112,13 +109,9 @@ fn capture_text() {
         let fg_hwnd = unsafe { GetForegroundWindow() };
         let mon = unsafe { MonitorFromWindow(fg_hwnd, MONITOR_DEFAULTTONEAREST) };
         println!("[캡처] 포커스 있는 창 (hwnd={fg_hwnd:?}) → monitor={mon:?}");
-        // TODO: 클립보드 복사 / 팝업 표시
     }
 }
 
-// TextRange 하나의 바운딩 rect(합집합) — 실패 시 None.
-// 문서는 GetBoundingRectForRange(textRange)를 명명하지만, windows 크레이트는
-// TextRange에만 GetBoundingRectangles()를 노출한다 (같은 COM API의 .NET 표기).
 fn range_bounding_rect(range: &IUIAutomationTextRange) -> Option<RECT> {
     let ptr = unsafe { range.GetBoundingRectangles() }.ok()?;
     if ptr.is_null() {
@@ -129,8 +122,6 @@ fn range_bounding_rect(range: &IUIAutomationTextRange) -> Option<RECT> {
     rect
 }
 
-// SAFEARRAY<RECT> 파싱 (single dimension). 포인터는 호출 측에서 SafeArrayDestroy 대상.
-// SAFETY: 입력은 IUIAutomationTextRange::GetBoundingRectangles가 반환한 SAFEARRAY여야 함.
 unsafe fn parse_rect_array(sa_ptr: *const SAFEARRAY) -> Option<RECT> {
     let sa = unsafe { &*sa_ptr };
     if sa.cDims != 1 {
@@ -203,7 +194,6 @@ fn main() -> Result<()> {
 
         let mut msg = MSG::default();
         loop {
-            // Esc 폴링 + 비블로킹 메시지 펌프
             let mut has_msg = false;
             while unsafe { PeekMessageW(&mut msg, Some(hwnd), 0, 0, PM_REMOVE).0 != 0 } {
                 has_msg = true;

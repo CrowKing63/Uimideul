@@ -1,9 +1,3 @@
-//! 의미들 — 실 앱 설정: 설정 영속화 + 설정 창.
-//!
-//! - `Config` → config.json (exe 옆, portable)
-//! - 설정 창은 src/settings-sample.rs와 같은 시각 디자인에서 진짜 설정을 반영
-//! - 단축키 녹음: Ctrl/Alt/Shift + 글자/숫자/F1-F12/Space
-//! - 테마: 밝음/어둠/시스템 따르기 — 시스템은 OS Personalize 레지스트리로 판별
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -13,7 +7,6 @@ pub static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 pub const VERSION: &str = "의미들 v0.1.0";
 
-// ─────────────────────────── 설정 데이터 ───────────────────────────
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum ThemeChoice {
@@ -33,7 +26,6 @@ pub enum PositionChoice {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Config {
-    /// 등록할 캡처 단축키 — modifiers + VK code
     pub hotkey_modifiers: u32,
     pub hotkey_vk: u32,
     pub theme: ThemeChoice,
@@ -44,8 +36,8 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            hotkey_modifiers: 0x0002 | 0x0001, // Ctrl+Alt
-            hotkey_vk: 0x53, // 'S'
+            hotkey_modifiers: 0x0002 | 0x0001,
+            hotkey_vk: 0x53,
             theme: ThemeChoice::System,
             auto_start: false,
             position: PositionChoice::Center,
@@ -86,9 +78,7 @@ fn vk_label(vk: u32) -> String {
     }
 }
 
-// ─────────────────────────── 경로·파일 ───────────────────────────
 
-/// exe 옆 config.json (portable). exe 위치를 못 얻으면 CWD fallback.
 pub fn config_path() -> PathBuf {
     #[cfg(target_os = "windows")]
     {
@@ -122,7 +112,6 @@ pub fn save_config(cfg: &Config) -> Result<(), String> {
     std::fs::write(&p, s).map_err(|e| format!("{} 쓰기 실패: {}", p.display(), e))
 }
 
-/// 다크 테마 여부 — Config의 주 선택 + OS 감지(System 선택 시)
 pub fn dark_theme(cfg: &Config) -> bool {
     match cfg.theme {
         ThemeChoice::Light => false,
@@ -131,7 +120,6 @@ pub fn dark_theme(cfg: &Config) -> bool {
     }
 }
 
-// ─────────────────────────── OS 다크 테마 감지 ───────────────────────────
 
 fn wide(s: &str) -> windows::core::HSTRING {
     windows::core::HSTRING::from(s)
@@ -178,7 +166,6 @@ pub fn os_is_dark() -> bool {
     false
 }
 
-// ─────────────────────────── 단축키 녹음 매핑 ───────────────────────────
 
 fn vk_for_egui_key(k: egui::Key) -> Option<u32> {
     use egui::Key;
@@ -236,7 +223,6 @@ fn vk_for_egui_key(k: egui::Key) -> Option<u32> {
     }
 }
 
-// ─────────────────────────── 설정 화면 ───────────────────────────
 
 const WINDOW_W: f32 = 400.0;
 const ROW_H: f32 = 54.0;
@@ -274,7 +260,6 @@ impl SettingsApp {
         }
     }
 
-    /// 녹음 모드 — 키 이벤트 소비해 새 조합을 기록
     fn capture_hotkey(&mut self, ctx: &egui::Context) {
         if !self.recording {
             return;
@@ -337,7 +322,6 @@ impl SettingsApp {
     }
 }
 
-// ─────────────────────────── 헬퍼 위젯 ───────────────────────────
 
 fn segmented(
     ui: &mut egui::Ui,
@@ -460,8 +444,6 @@ fn paint_row(
     tok: &tokens::Tokens,
     ctrl: impl FnOnce(&mut egui::Ui, egui::Rect),
 ) {
-    // 라벨 열은 고정 폭(180pt). 좌측 시작선과 우측 컨트롤 끝선이 행 사이에 동일
-    // 여백으로 정렬된다 — 항목 전체가 창 중앙에 균형 있게 붙는 것을 위해.
     const LABEL_W: f32 = 180.0;
     {
         let title_galley = ui.painter().layout_no_wrap(
@@ -502,7 +484,6 @@ mod tokens;
 #[path = "assets/tray_icon.rs"]
 mod tray_icon_asset;
 
-/// 자체 아이콘(트레이와 동일한 c2 mini-card 컨셉) — 설정 창 타이틀바/태스크바에도 사용
 fn decode_hex(hex: &str) -> Vec<u8> {
     let hex: String = hex.chars().filter(|c| !c.is_whitespace()).collect();
     let mut out = Vec::with_capacity(hex.len() / 2);
@@ -538,7 +519,6 @@ impl eframe::App for MainApp {
         self.inner.capture_hotkey(&ctx);
 
         let tok = tokens::tokens(dark_theme(&self.inner.config));
-        // 충돌 경고 행 추가에 따른 창 높이 조정
         let needed_h = (TOP_PAD + ROW_H * 4.0 + ROW_GAP * 3.0 + FOOTER_GAP + FOOTER_H).ceil() as f32;
         if (needed_h - self.last_height).abs() > 1.0 {
             self.last_height = needed_h;
@@ -562,7 +542,6 @@ impl eframe::App for MainApp {
                 let rect = ui.max_rect();
                 let mut y = rect.top() + TOP_PAD;
 
-                // ── 단축키 행 ──
                 paint_row(
                     ui,
                     egui::Rect::from_min_max(
@@ -579,7 +558,6 @@ impl eframe::App for MainApp {
                 y += ROW_H;
                 y += ROW_GAP;
 
-                // ── 테마 행 ──
                 paint_row(
                     ui,
                     egui::Rect::from_min_max(
@@ -606,7 +584,6 @@ impl eframe::App for MainApp {
                 );
                 y += ROW_H + ROW_GAP;
 
-                // ── 자동 시작 행 ──
                 paint_row(
                     ui,
                     egui::Rect::from_min_max(
@@ -624,7 +601,6 @@ impl eframe::App for MainApp {
                 );
                 y += ROW_H + ROW_GAP;
 
-                // ── 팝업 위치 행 ──
                 paint_row(
                     ui,
                     egui::Rect::from_min_max(
@@ -659,7 +635,6 @@ impl eframe::App for MainApp {
                 );
                 y += ROW_H + ROW_GAP;
 
-                // ── 푸터: 하단 고정 ──
                 let foot_h = FOOTER_H;
                 let foot_top = rect.bottom() - foot_h;
                 ui.painter().hline(
@@ -713,9 +688,6 @@ impl eframe::App for MainApp {
     }
 }
 
-/// 설정 창을 열고 닫을 때까지 잠든다.
-/// - 종료 버튼: QUIT_REQUESTED 세팅 + 창 닫기 (앱은 main에서 감지해 종료)
-/// - 다른 경로로 창이 닫혀도 설정을 저장한다.
 pub fn run_settings() -> eframe::Result<()> {
     let cfg = load_config();
     let initial_h = (TOP_PAD + ROW_H * 4.0 + ROW_GAP * 3.0 + FOOTER_GAP + FOOTER_H).ceil() as f32;

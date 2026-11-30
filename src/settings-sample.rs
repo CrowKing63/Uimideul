@@ -1,13 +1,3 @@
-//! 의미들 — 설정 창 디자인 샘플 (Phase 4)
-//!
-//! 더미 데이터로 실제 스택에서 렌더링되는 설정 창.
-//! - 표준 타이틀바 (제목 "설정" + 우상단 × 닫기), 일반 포커스 창
-//! - 팝업 카드와 같은 디자인 토큰 공유 (src/tokens.rs) — 밝음/어둠/시스템 따르기
-//! - 항목: 단축키 / 테마 / 자동 시작 / 팝업 위치 (design-tray-settings.md §2)
-//! - 푸터: 앱 종료 + 버전 표기
-//!
-//! 샘플 편의: 테마 "시스템 따르기"는 UIMIDEUL_THEME 환경 변수를 프록시로 사용한다.
-//! (실 앱은 OS 테마에서 파생). 단축키 충돌 경고는 Ctrl+Shift+Esc 한 조합만 시뮬레이션.
 
 #[path = "tokens.rs"]
 mod tokens;
@@ -15,16 +5,15 @@ mod tokens;
 use eframe::NativeOptions;
 use egui::{Align, Color32, Pos2, Sense, Vec2, ViewportCommand};
 
-// ─────────────────────────── 앱 ───────────────────────────
 
 const WINDOW_W: f32 = 400.0;
 const WINDOW_H: f32 = 460.0;
 const PAD: f32 = 20.0;
 const ROW_GAP: f32 = 12.0;
 const ROW_H: f32 = 52.0;
-const CONTENT_W: f32 = WINDOW_W - 2.0 * PAD; // 360
+const CONTENT_W: f32 = WINDOW_W - 2.0 * PAD;
 const VERSION: &str = "의미들 v0.1.0";
-const CONFLICT_COMBO: &str = "Ctrl+Shift+Esc"; // 샘플 충돌 시뮬레이션 대상
+const CONFLICT_COMBO: &str = "Ctrl+Shift+Esc";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ThemeSel {
@@ -38,7 +27,6 @@ impl ThemeSel {
         match self {
             ThemeSel::Light => false,
             ThemeSel::Dark => true,
-            // 샘플: 환경 변수가 프록시 — 실 앱은 OS 테마에서 파생
             ThemeSel::System => std::env::var("UIMIDEUL_THEME")
                 .map(|v| v.eq_ignore_ascii_case("dark"))
                 .unwrap_or(false),
@@ -62,7 +50,6 @@ impl ThemeSel {
     }
 }
 
-/// 팝업이 뜨는 위치 (설정 창에서 선택)
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PositionSel {
     Center,
@@ -126,7 +113,6 @@ impl SettingsApp {
         }
     }
 
-    /// 녹음 모드일 때 키 이벤트를 소비해 새 조합을 기록
     fn capture_hotkey(&mut self, ctx: &egui::Context) {
         if !self.recording {
             return;
@@ -143,7 +129,6 @@ impl SettingsApp {
                     ..
                 } = ev
                 {
-                    // 단독 Esc = 녹음 취소 (모디파이어와 함께면 기록)
                     if *key == egui::Key::Escape
                         && !modifiers.ctrl
                         && !modifiers.alt
@@ -152,7 +137,6 @@ impl SettingsApp {
                         cancel = true;
                         break;
                     }
-                    // 모디파이어 키만 누르는 건 기록하지 않음
                     if *key == egui::Key::ControlLeft
                         || *key == egui::Key::ControlRight
                         || *key == egui::Key::AltLeft
@@ -278,9 +262,7 @@ fn key_label(k: egui::Key) -> Option<String> {
     Some(s)
 }
 
-// ── 컨트롤 헬퍼 ──
 
-/// 세그먼트 컨트롤: 선택된 조각 = chip_bg + accent 테두리 + accent 텍스트.
 fn segmented(
     ui: &mut egui::Ui,
     tok: &tokens::Tokens,
@@ -325,7 +307,6 @@ fn segmented(
     clicked
 }
 
-/// 단순 토글 스위치. 클릭 시 Some(bool).
 fn toggle(ui: &mut egui::Ui, tok: &tokens::Tokens, on: bool, s: f32) -> Option<bool> {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(44.0 * s, 24.0 * s), Sense::click());
     let bg = if on { tok.accent } else { tok.hairline };
@@ -355,7 +336,6 @@ fn toggle(ui: &mut egui::Ui, tok: &tokens::Tokens, on: bool, s: f32) -> Option<b
     None
 }
 
-/// 단축키 입력 박스. 클릭은 토글(녹음 시작/취소), 상태 표기는 박스 안에 인라인.
 fn hotkey_box(
     ui: &mut egui::Ui,
     tok: &tokens::Tokens,
@@ -397,14 +377,11 @@ fn hotkey_box(
     );
 }
 
-// ── App ──
 
 struct MainApp {
     inner: SettingsApp,
 }
 
-/// 행 하나를 그린다: 좌측 라벨 열(정중앙) + 우측 컨트롤.
-/// ctrl 콜백이 ctrl_ui 안에서 컨트롤을 직접 그린다.
 fn paint_row(
     ui: &mut egui::Ui,
     row: egui::Rect,
@@ -447,14 +424,12 @@ impl eframe::App for MainApp {
         self.inner.capture_hotkey(&ctx);
 
         let tok = tokens::tokens(self.inner.theme.is_dark());
-        let s = 1.0; // 고정 chrome — 샘플 전용
+        let s = 1.0;
 
-        // 배경 — 창 전체를 카드 배경으로 채움
         root_ui
             .painter()
             .rect_filled(root_ui.max_rect(), 0.0, tok.card_bg);
 
-        // ── 본문 ──
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::NONE
@@ -468,7 +443,6 @@ impl eframe::App for MainApp {
                 let label_w = 180.0;
                 let mut y = rect.top() + 8.0;
 
-                // ── 단축키 행 ──
                 paint_row(
                     ui,
                     egui::Rect::from_min_max(
@@ -486,7 +460,6 @@ impl eframe::App for MainApp {
                 );
                 y += row_h;
 
-                // 충돌 경고 (1슬롯 예약 — 점프 방지)
                 if self.inner.conflict {
                     ui.add(egui::Label::new(
                         egui::RichText::new("OS 예약 조합 — 충돌 가능")
@@ -496,7 +469,6 @@ impl eframe::App for MainApp {
                 }
                 y += 18.0;
 
-                // ── 테마 행 ──
                 paint_row(
                     ui,
                     egui::Rect::from_min_max(
@@ -524,7 +496,6 @@ impl eframe::App for MainApp {
                 );
                 y += row_h + gap;
 
-                // ── 자동 시작 행 ──
                 paint_row(
                     ui,
                     egui::Rect::from_min_max(
@@ -544,7 +515,6 @@ impl eframe::App for MainApp {
                 );
                 y += row_h + gap;
 
-                // ── 팝업 위치 행 ──
                 paint_row(
                     ui,
                     egui::Rect::from_min_max(
@@ -572,7 +542,6 @@ impl eframe::App for MainApp {
                 );
                 y += row_h + gap;
 
-                // ── 푸터: 하단 고정 ──
                 let foot_h = 44.0;
                 let foot_top = rect.bottom() - foot_h;
                 ui.painter().hline(

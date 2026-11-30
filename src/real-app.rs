@@ -1,9 +1,3 @@
-//! 의미들 — 실 앱: UIA 선택 캡처 → 실 데이터 조회 → 팝업 카드
-//!
-//! - 캡처 단축키 (config, 기본 Ctrl+Alt+S): 선택 텍스트 캡처 → 조회 → 팝업
-//! - 트레이 아이콘: 좌클릭(또는 "설정" 메뉴) → 설정 창
-//! - 설정 창 닫힘 → config 다시 로드 → 캡처 단축키 재등록 + 자동 시작 적용
-//! - config.json (exe 옆, portable): 위치/테마/단축키/자동 시작 반영
 
 #![windows_subsystem = "windows"]
 #![allow(non_snake_case)]
@@ -29,18 +23,10 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::PathBuf;
 
-/// 파일 로거 — %LOCALAPPDATA%\uimideul\log.txt에 타임스탬프와 함께 추가
-///
-/// TODO(임시 진단용): 데드락 디버깅용으로 추가함. 안정화 후 이 함수와 모든
-/// `log(...)` 호출부를 함께 제거할 것. (검사 대상: `grep -n "log(" src/real-app.rs`)
-///
-/// 데드락 디버깅이 끝났다고 판단될 때까지는 release 빌드에도 로그가 남는
-/// 게 아니라 debug 빌드에서만 로그를 남기도록 한다 (release 사용자는
-/// 로그 파일을 만들지 말아야 함).
 #[cfg(debug_assertions)]
 fn log(msg: &str) {
     let Some(dir) = std::env::var("LOCALAPPDATA").ok() else {
-        return; // LOCALAPPDATA가 없으면 로깅을 조용히 건너뜀
+        return;
     };
     let path = PathBuf::from(&dir).join("uimideul").join("log.txt");
     if let Some(parent) = path.parent() {
@@ -92,14 +78,12 @@ use windows::Win32::UI::HiDpi::GetDpiForSystem;
 static IN_POPUP: AtomicBool = AtomicBool::new(false);
 static CAPTURED: Mutex<Option<CaptureOutcome>> = Mutex::new(None);
 
-/// 핫키 캡처 결과 — 팝업 자식이 띄울지, 안내 메시지 자식을 띄울지
 enum CaptureOutcome {
     Popup(String, isize),
     Notice(String),
 }
 
 const ID_CAPTURE: i32 = 1;
-// 설정 자식의 종료 코드: 0/기타는 "정상 닫힘", SETTINGS_EXIT_QUIT_CODE는 "앱 종료 요청"
 const SETTINGS_EXIT_QUIT_CODE: i32 = 42;
 
 #[cfg(target_os = "windows")]
@@ -114,7 +98,6 @@ fn register_hotkey(hwnd: HWND, id: i32, modifiers: u32, vk: u32, label: &str) ->
     Ok(())
 }
 
-// ─────────────────────────── 트레이 아이콘 ───────────────────────────
 
 fn decode_hex(hex: &str) -> Vec<u8> {
     let hex: String = hex.chars().filter(|c| !c.is_whitespace()).collect();
@@ -144,7 +127,6 @@ fn make_icon() -> Option<tray_icon::Icon> {
     }
 }
 
-// ─────────────────────────── 자동 시작 (HKCU Run) ───────────────────────────
 
 #[cfg(target_os = "windows")]
 fn set_auto_start(exe_path: &str, enable: bool) -> Result<()> {
@@ -199,7 +181,6 @@ fn set_auto_start(_exe_path: &str, _enable: bool) -> Result<()> {
     Ok(())
 }
 
-// ─────────────────────────── 창/핫키 ───────────────────────────
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
@@ -230,7 +211,6 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
     }
 }
 
-/// UIA로 선택 텍스트를 캡처한다. 실패 시 안내 메시지를 돌려준다 (§5.3)
 fn capture_text() -> std::result::Result<(String, HWND), String> {
     let automation: IUIAutomation = unsafe {
         CoCreateInstance(&CUIAutomation, None::<&IUnknown>, CLSCTX_INPROC_SERVER).ok()
@@ -268,7 +248,6 @@ fn capture_text() -> std::result::Result<(String, HWND), String> {
     }
 
     let text = text.trim().to_string();
-    // 긴 선택 정책 (2026-11-28): 트림 후 공백이 남으면 복수 단어 → 조회·팝업 모두 생략.
     if text.is_empty() {
         return Err("선택된 텍스트가 비어 있습니다. 텍스트를 선택하고 단축키를 눌러 주세요.".to_string());
     }
@@ -280,7 +259,6 @@ fn capture_text() -> std::result::Result<(String, HWND), String> {
     Ok((text, fg_hwnd))
 }
 
-// 저장된 설정으로 팝업 위치 계산 — 초기 outer position (skip_position 방식)
 const POPUP_MARGIN: f32 = 28.0;
 
 fn popup_outer(
@@ -321,7 +299,6 @@ fn cfg_position(cfg: &Config) -> popup_card::PopupPosition {
     }
 }
 
-// 실제 팝업 호출 — 현재 스레드에서 블로킹으로 실행된다
 fn show_popup(text: &str, fg_hwnd: HWND, cfg: &Config) {
     log("show_popup 진입");
     let hmon = unsafe { MonitorFromWindow(fg_hwnd, MONITOR_DEFAULTTONEAREST) };
@@ -336,7 +313,6 @@ fn show_popup(text: &str, fg_hwnd: HWND, cfg: &Config) {
         eprintln!("[실앱] GetMonitorInfoW 실패 — 중앙 폴백");
     }
 
-    // 물리 픽셀 → 논리 픽셀 (egui OuterPosition은 논리 단위)
     let dpi_scale = unsafe { GetDpiForSystem() } as f32 / 96.0;
     let size_w = ((mi.rcMonitor.right - mi.rcMonitor.left) as f32) / dpi_scale;
     let size_h = ((mi.rcMonitor.bottom - mi.rcMonitor.top) as f32) / dpi_scale;
@@ -346,7 +322,6 @@ fn show_popup(text: &str, fg_hwnd: HWND, cfg: &Config) {
     let win_h = CARD_H_FALLBACK;
     let outer = popup_outer(cfg_position(cfg), win_w, win_h, origin, (size_w, size_h));
 
-    // 데이터 조회
     let db_path = resolve_db();
     let conn = db_path
         .map(|p| rusqlite::Connection::open(&p).ok())
@@ -393,7 +368,6 @@ fn show_popup(text: &str, fg_hwnd: HWND, cfg: &Config) {
     log("show_popup 종료");
 }
 
-/// 안내 메시지 팝업 호출 — --notice 자식으로 실행된다
 fn show_notice(message: &str, fg_hwnd: HWND, cfg: &Config) {
     let hmon = unsafe { MonitorFromWindow(fg_hwnd, MONITOR_DEFAULTTONEAREST) };
     let mut mi = MONITORINFO {
@@ -432,7 +406,6 @@ fn show_notice(message: &str, fg_hwnd: HWND, cfg: &Config) {
     );
 }
 
-/// 조회 결과 → 팝업 Entry
 fn entry_from(word: &str, data: Option<uimideul::EntryData>) -> Entry {
     match data {
         Some(d) => Entry {
@@ -449,7 +422,6 @@ fn entry_from(word: &str, data: Option<uimideul::EntryData>) -> Entry {
     }
 }
 
-/// DB 경로 — UIMIDEUL_DB 환경 변수 → 실행 파일 옆 → CWD
 fn resolve_db() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("UIMIDEUL_DB") {
         let p = PathBuf::from(p);
@@ -472,7 +444,6 @@ fn resolve_db() -> Option<PathBuf> {
     None
 }
 
-/// 현재 config으로 캡처 단축키 재등록
 fn register_capture_hotkey(hwnd: HWND, cfg: &Config) -> Result<()> {
     unsafe { UnregisterHotKey(Some(hwnd), ID_CAPTURE) }.ok();
     let combo = settings::config_combo_str(cfg.hotkey_modifiers, cfg.hotkey_vk);
@@ -484,21 +455,17 @@ fn register_capture_hotkey(hwnd: HWND, cfg: &Config) -> Result<()> {
 
 
 
-/// 자식 프로세스: 팝업 조회 + 표시 (메인 스레드)
 fn run_popup_child(text: &str) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
 
-        // 포어그라운드 윈도우로 모니터 결정 (자식이 시작할 때 아직 같은 창)
         let fg = GetForegroundWindow();
         let cfg = settings::load_config();
 
-        // 팝업 표시 (블로킹 — 창 닫히면 반환)
         show_popup(text, fg, &cfg);
     }
 }
 
-/// 자식 프로세스: 안내 메시지 팝업 (메인 스레드)
 fn run_notice_child(message: &str) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -509,15 +476,12 @@ fn run_notice_child(message: &str) {
 }
 
 fn main() -> Result<()> {
-    // ── 자식 프로세스 모드 (별트 프로세스) ───────────────────────────
     let args: Vec<String> = std::env::args().collect();
     if args.len() > 1 && args[1] == "--settings" {
         log("자식 모드: --settings");
         settings::run_settings().ok();
         log("설정 창 종료");
         if settings::QUIT_REQUESTED.load(Ordering::Relaxed) {
-            // 자식이 자체 프로세스 내에서 set한 종료 요청이 메인 프로세스에 안 전달됨
-            // (멀티 프로세스 구조) — 종료 코드로 부모에게 전달해 메인 앱을 종료시킨다.
             std::process::exit(SETTINGS_EXIT_QUIT_CODE);
         }
         return Ok(());
@@ -571,13 +535,10 @@ fn main() -> Result<()> {
         )?
         ;
 
-        // 설정 로드
         let mut cfg = settings::load_config();
-        // 핫키 등록 (캡처는 config 따름)
         register_capture_hotkey(hwnd, &cfg)?;
         log("메인 루프 시작 — 트레이 + 핫키 준비 완료");
 
-        // 트레이 아이콘 (c2 mini-card 컨셉)
         let mut tray = None;
         if let Some(icon) = make_icon() {
             let menu = tray_icon::menu::Menu::new();
@@ -612,8 +573,6 @@ fn main() -> Result<()> {
             if settings::QUIT_REQUESTED.load(Ordering::Relaxed) {
                 break;
             }
-            // Esc 폴링 — 팝업(또는 안내) 자식이 떠 있으면 닫는다. 창은 NOACTIVATE라 포커스 키 이벤트를 받지 못해
-            // GetAsyncKeyState로 감지하고 자식 프로세스를 정지시킨다(팝업 자체의 리페인트 폴링과는 독립적).
             let esc = (unsafe { GetAsyncKeyState(0x1B) } as u16 & 0x8000) != 0;
             if esc && !esc_held {
                 if let Some(mut child) = POPUP_CHILD.lock().unwrap().take() {
@@ -623,8 +582,6 @@ fn main() -> Result<()> {
                 }
             }
             esc_held = esc;
-            // PeekMessageW (non-blocking) + short sleep — ensures tray events are
-            // processed even if no Win32 message arrives after a tray click.
             let mut has_msg = false;
             while unsafe { PeekMessageW(&mut msg, None::<HWND>, 0, 0, PM_REMOVE).0 != 0 } {
                 has_msg = true;
@@ -635,7 +592,6 @@ fn main() -> Result<()> {
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
 
-            // 트레이 좌클릭 → 설정
             if let Ok(ev) = tray_icon::TrayIconEvent::receiver().try_recv() {
                 if matches!(
                     ev,
@@ -645,7 +601,6 @@ fn main() -> Result<()> {
                         ..
                     }
                 ) {
-                    // drain stale click events queued before the window opened
                     while let Ok(_) = tray_icon::TrayIconEvent::receiver().try_recv() {}
                     if SETTINGS_CHILD.lock().unwrap().is_none() {
                         if let Ok(exe) = std::env::current_exe() {
@@ -659,7 +614,6 @@ fn main() -> Result<()> {
                 }
             }
 
-            // 트레이 메뉴 항목 클릭
             if let Ok(ev) = tray_icon::menu::MenuEvent::receiver().try_recv() {
                 match ev.id().as_ref() {
                     "settings" => {
@@ -681,9 +635,6 @@ fn main() -> Result<()> {
                 }
             }
 
-            // 설정 창 닫힘 → config 재로드로드 + 단축키 재등록 (메인 스레드에서)
-            // 주의: if let 스크루티의 lock 가드가 블록 끝까지 살면 안 됨 —
-            //       take() 결과를 먼저 변수로 받아 가드를 여기서 놓는다 (이중 잠금 데드락 방지).
             let settings_child = SETTINGS_CHILD.lock().unwrap().take();
             if let Some(mut child) = settings_child {
                 match child.try_wait() {
@@ -705,7 +656,6 @@ fn main() -> Result<()> {
                 }
             }
 
-            // 팝업 자식 프로세스 종료 감지
             let popup_child = POPUP_CHILD.lock().unwrap().take();
             if let Some(mut child) = popup_child {
                 match child.try_wait() {
@@ -725,7 +675,6 @@ fn main() -> Result<()> {
                                     Ok(child) => { *POPUP_CHILD.lock().unwrap() = Some(child); }
                                     Err(e) => {
                                         log(&format!("팝업 spawn 실패: {}", e));
-                                        // 팝업 spawn 실패도 §5.3 대상 — 안내 메시지로 시도
                                         if let Ok(exe2) = std::env::current_exe() {
                                             let _ = std::process::Command::new(&exe2).arg("--notice").arg("팝업을 시작하지 못했습니다. 앱을 재실행해 주세요.").spawn()
                                                 .map(|child| { *POPUP_CHILD.lock().unwrap() = Some(child); });
@@ -754,9 +703,6 @@ fn main() -> Result<()> {
             }
         }
 
-        // 정리
-        // 트레이 메뉴/핫키로 종료할 땐 열려 있는 자식 프로세스(설정·팝업)를 직접 죽여야 한다
-        // — 자식은 메인이 죽어도 살아남아 설정 창이 그대로 남는다.
         if let Some(mut child) = SETTINGS_CHILD.lock().unwrap().take() {
             let _ = child.kill();
             let _ = child.wait();
@@ -768,10 +714,8 @@ fn main() -> Result<()> {
 
         let _ = UnregisterHotKey(Some(hwnd), ID_CAPTURE);
 
-        // 트레이 아이콘은 Drop으로 자동 제거
         let _ = tray;
 
-        // config를 최종 반영해서 저장 (on_exit에서 이미 저장되지만 이중 방어)
         let _ = settings::save_config(&settings::load_config());
     }
     Ok(())

@@ -1,21 +1,9 @@
-//! 의미들 — 팝업 카드 디자인 샘플 (Phase 4)
-//!
-//! 더미 데이터로 실제 스택(Rust + egui/eframe 0.37)에서 렌더링되는 사전 팝업이다.
-//! 실 앱은 `의미들` (src/real-app.rs) — UIA 선택 캡처 + 실 데이터 lookup + 실 카드.
-//!
-//! 환경 변수:
-//!   UIMIDEUL_THEME=dark — 다크 테마
-//!   UIMIDEUL_POSITION   — center/top-left/top-right/bottom-left/bottom-right (기본 center)
-//!   UIMIDEUL_DEMO=many  — 다품사(4개) + 다의미(8개) 데모 — 한도/스크롤 검증용
-//!   UIMIDEUL_DEMO=none  — 유의어 없음 데모
-//!   UIMIDEUL_SCROLL=N   — 스크롤 오프셋(pt) 시작값 — 샘플 검증용
 
 #[path = "popup-card.rs"]
 mod popup_card;
 
 use popup_card::{position_from_env, run_popup, Entry, Meaning};
 
-// ─────────────────────────── 더미 데이터 ───────────────────────────
 
 fn entry_dummy() -> Entry {
     Entry {
@@ -36,7 +24,6 @@ fn entry_dummy() -> Entry {
     }
 }
 
-/// 한도/스크롤 검증용 다품사·다의미 데모 (받다)
 fn entry_many() -> Entry {
     Entry {
         word: "받다".to_string(),
@@ -59,7 +46,6 @@ fn entry_many() -> Entry {
     }
 }
 
-/// 유의어 없음 상태 데모 (빈 목록)
 fn entry_none() -> Entry {
     Entry {
         word: "따뜻하다".to_string(),
@@ -84,7 +70,6 @@ fn current_entry() -> Entry {
     }
 }
 
-// ─────────────────────────── main ───────────────────────────
 
 fn main() -> eframe::Result<()> {
     let debug = std::env::var("UIMIDEUL_DEBUG").map(|v| v == "1").unwrap_or(false);

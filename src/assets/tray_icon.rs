@@ -1,6 +1,3 @@
-//! 의미들 트레이 아이콘 — c2 mini-card 컨셉(docs/design-tray-settings.md §1)
-//! 정적 RGBA 바이트 (32x32, 16bit RGBA / 4096 bytes).
-//! 재생성: python3 scripts/gen_tray_icon.py — 간격 있는 소스로 패치하지 말고 재생성
 
 pub const ICON_RGBA_HEX: &str = concat!(
     "000000007f00ff0200000000000000007e3af357803bf3b97e3bf0ec7c3aedfe7c3aedff7c3a",

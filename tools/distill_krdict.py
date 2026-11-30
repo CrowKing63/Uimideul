@@ -67,7 +67,6 @@ def main():
         scratch = tempfile.gettempdir()
     out_db = Path(args.out)
 
-    # 새 DB로 시작(기존 삭제 안 함 — 확인 후 덮어쓰기)
     out_db.parent.mkdir(parents=True, exist_ok=True)
     if out_db.exists():
         print(f"output exists: {out_db} — pass --force to overwrite", file=sys.stderr)
@@ -163,7 +162,6 @@ def main():
                         total["senses"] += 1
                         for ex in se.findall("SenseExample"):
                             typ = feat_val(ex, "type")
-                            # example feat may repeat (type=대화 has 2 example feats)
                             for f in ex.findall("feat[@att='example']"):
                                 val = f.get("val")
                                 if not val:

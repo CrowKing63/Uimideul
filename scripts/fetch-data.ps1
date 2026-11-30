@@ -1,20 +1,4 @@
-﻿# ============================================================
-# scripts/fetch-data.ps1 — 수집된 사전 데이터(ko_dict.db)를 가져온다.
-#
-# 의미들은 데이터를 git에 커밋하지 않는다(72MB의 ko_dict.db는 NIKL 공식 덤프의
-# 파생물이므로 코드와 분리해서 배포한다). 빌드/배포에는 이 스크립트로
-# data/ko_dict.db를 채운다. GazeStick의 fetch-sdk.ps1과 같은 패턴.
-#
-# 설정:
-#   - 환경 변수 UIMIDEUL_DATA_URL 또는 -DataUrl 파라미터로 ko_dict.db의
-#     직접 다운로드 URL을 주면 다운로드하고, 로컬에 이미 data/ko_dict.db가
-#     있으면 건너뛴다.
-#   - URL 미설정 + 로컬에 없으면 실패(사용자가 직접 데이터를 넣어야 함).
-#
-# 사용:
-#   pwsh -File scripts/fetch-data.ps1 -DataUrl "https://<host>/ko_dict.db"
-#   $env:UIMIDEUL_DATA_URL="https://<host>/ko_dict.db"; pwsh -File scripts/fetch-data.ps1
-# ============================================================
+﻿
 param(
     [string]$DataUrl = $env:UIMIDEUL_DATA_URL
 )
@@ -26,7 +10,6 @@ $Target = Join-Path $DataDir "ko_dict.db"
 
 Write-Host "=== Fetch dictionary data ===" -ForegroundColor Cyan
 
-# 이미 있으면 건너뛴다
 if (Test-Path $Target) {
     Write-Host "ko_dict.db already present at $Target ($((Get-Item $Target).Length) bytes) — skipping download." -ForegroundColor Green
     return
