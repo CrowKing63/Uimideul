@@ -1,7 +1,6 @@
 //! 의미들 — 실 앱: UIA 선택 캡처 → 실 데이터 조회 → 팝업 카드
 //!
 //! - 캡처 단축키 (config, 기본 Ctrl+Alt+S): 선택 텍스트 캡처 → 조회 → 팝업
-//! - Ctrl+Alt+Q: 종료 (조작하지 않는 조합 고정)
 //! - 트레이 아이콘: 좌클릭(또는 "설정" 메뉴) → 설정 창
 //! - 설정 창 닫힘 → config 다시 로드 → 캡처 단축키 재등록 + 자동 시작 적용
 //! - config.json (exe 옆, portable): 위치/테마/단축키/자동 시작 반영
@@ -71,7 +70,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_TextPatternId,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, HOT_KEY_MODIFIERS, RegisterHotKey, UnregisterHotKey,
+    MOD_NOREPEAT, HOT_KEY_MODIFIERS, GetAsyncKeyState, RegisterHotKey, UnregisterHotKey,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, GetMessageW,
@@ -80,7 +79,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
 
-static QUIT: AtomicBool = AtomicBool::new(false);
 static IN_POPUP: AtomicBool = AtomicBool::new(false);
 static CAPTURED: Mutex<Option<CaptureOutcome>> = Mutex::new(None);
 
@@ -91,13 +89,8 @@ enum CaptureOutcome {
 }
 
 const ID_CAPTURE: i32 = 1;
-const ID_QUITS: i32 = 2;
 // 설정 자식의 종료 코드: 0/기타는 "정상 닫힘", SETTINGS_EXIT_QUIT_CODE는 "앱 종료 요청"
 const SETTINGS_EXIT_QUIT_CODE: i32 = 42;
-
-fn quit_requested() -> bool {
-    QUIT.load(Ordering::Relaxed) || settings::QUIT_REQUESTED.load(Ordering::Relaxed)
-}
 
 #[cfg(target_os = "windows")]
 fn register_hotkey(hwnd: HWND, id: i32, modifiers: u32, vk: u32, label: &str) -> Result<()> {
@@ -216,9 +209,6 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                         }
                     }
                 }
-            } else if id == ID_QUITS {
-                QUIT.store(true, Ordering::Relaxed);
-                unsafe { PostQuitMessage(0) };
             }
             LRESULT(0)
         }
@@ -371,7 +361,7 @@ fn show_popup(text: &str, fg_hwnd: HWND, cfg: &Config) {
     }
 
     let debug = std::env::var("UIMIDEUL_DEBUG").map(|v| v == "1").unwrap_or(false);
-    let footer = "× 로 닫기 · Ctrl+Alt+Q 종료".to_string();
+    let footer = "".to_string();
     let dark = settings::dark_theme(cfg);
 
     IN_POPUP.store(true, Ordering::Relaxed);
@@ -423,7 +413,7 @@ fn show_notice(message: &str, fg_hwnd: HWND, cfg: &Config) {
         Entry::empty("의미들"),
         None,
         None,
-        "× 로 닫기".to_string(),
+        "".to_string(),
         false,
         None,
         Some(outer),
@@ -573,12 +563,8 @@ fn main() -> Result<()> {
 
         // 설정 로드
         let mut cfg = settings::load_config();
-        let quit_modifiers = MOD_CONTROL.0 | MOD_ALT.0;
-        let quit_vk = b'Q' as u32;
-
         // 핫키 등록 (캡처는 config 따름)
         register_capture_hotkey(hwnd, &cfg)?;
-        register_hotkey(hwnd, ID_QUITS, quit_modifiers, quit_vk, "Ctrl+Alt+Q")?;
         log("메인 루프 시작 — 트레이 + 핫키 준비 완료");
 
         // 트레이 아이콘 (c2 mini-card 컨셉)
@@ -607,14 +593,26 @@ fn main() -> Result<()> {
             eprintln!("[실앱] 트레이 아이콘 없음 — 트레이 기능 비활성화");
         }
 
-        println!("의미들 — {} 선택 텍스트 분석, Ctrl+Alt+Q 종료.",
+        println!("의미들 — {} 선택 텍스트 분석.",
             settings::config_combo_str(cfg.hotkey_modifiers, cfg.hotkey_vk));
 
         let mut msg = MSG::default();
+        let mut esc_held = false;
         loop {
-            if quit_requested() {
+            if settings::QUIT_REQUESTED.load(Ordering::Relaxed) {
                 break;
             }
+            // Esc 폴링 — 팝업(또는 안내) 자식이 떠 있으면 닫는다. 창은 NOACTIVATE라 포커스 키 이벤트를 받지 못해
+            // GetAsyncKeyState로 감지하고 자식 프로세스를 정지시킨다(팝업 자체의 리페인트 폴링과는 독립적).
+            let esc = (unsafe { GetAsyncKeyState(0x1B) } as u16 & 0x8000) != 0;
+            if esc && !esc_held {
+                if let Some(mut child) = POPUP_CHILD.lock().unwrap().take() {
+                    log("Esc 닫힘 — 팝업 프로세스 정지");
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+            }
+            esc_held = esc;
             // PeekMessageW (non-blocking) + short sleep — ensures tray events are
             // processed even if no Win32 message arrives after a tray click.
             let mut has_msg = false;
@@ -682,7 +680,7 @@ fn main() -> Result<()> {
                     Ok(Some(status)) => {
                         if status.code() == Some(SETTINGS_EXIT_QUIT_CODE) {
                             log("설정 창 종료 요청 → 앱 종료");
-                            QUIT.store(true, Ordering::Relaxed);
+                            settings::QUIT_REQUESTED.store(true, Ordering::Relaxed);
                         } else {
                             log("설정 프로세스 종료 감지 → config 재로드");
                         }
@@ -759,7 +757,6 @@ fn main() -> Result<()> {
         }
 
         let _ = UnregisterHotKey(Some(hwnd), ID_CAPTURE);
-        let _ = UnregisterHotKey(Some(hwnd), ID_QUITS);
 
         // 트레이 아이콘은 Drop으로 자동 제거
         let _ = tray;

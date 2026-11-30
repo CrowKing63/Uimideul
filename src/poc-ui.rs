@@ -1,8 +1,7 @@
-// 의미들 UIA PoC — Ctrl+Alt+S 선택 텍스트 캡처, Ctrl+Alt+Q 종료
+// 의미들 UIA PoC — Ctrl+Alt+S 선택 텍스트 캡처, Esc 종료
 
 #![allow(non_snake_case)]
 
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::core::{w, Result, IUnknown};
 use windows::Win32::Foundation::{
@@ -18,20 +17,17 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomationTextRange, IUIAutomationTextRangeArray, UIA_TextPatternId,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, HOT_KEY_MODIFIERS, RegisterHotKey, UnregisterHotKey,
+    MOD_CONTROL, MOD_ALT, MOD_NOREPEAT, HOT_KEY_MODIFIERS, GetAsyncKeyState, RegisterHotKey, UnregisterHotKey,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, GetMessageW,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, PeekMessageW,
     PostQuitMessage,
     RegisterClassW, TranslateMessage,
-    WM_DESTROY, WM_HOTKEY,
+    WM_DESTROY, WM_HOTKEY, PM_REMOVE,
     MSG, WNDCLASSW, WNDCLASS_STYLES, WINDOW_EX_STYLE, WINDOW_STYLE,
 };
 
-static QUIT: AtomicBool = AtomicBool::new(false);
-
 const ID_CAPTURE: i32 = 1;
-const ID_QUITS: i32 = 2;
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
@@ -39,9 +35,6 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             let id = wparam.0 as i32;
             if id == ID_CAPTURE {
                 capture_text();
-            } else if id == ID_QUITS {
-                QUIT.store(true, Ordering::Relaxed);
-                unsafe { PostQuitMessage(0) };
             }
             LRESULT(0)
         }
@@ -205,35 +198,29 @@ fn main() -> Result<()> {
             eprintln!("RegisterHotKey (Ctrl+Alt+S) 실패: {e}");
             return Err(e);
         }
-        if let Err(e) = unsafe { RegisterHotKey(Some(hwnd), ID_QUITS, modifiers, b'Q' as u32) } {
-            eprintln!("RegisterHotKey (Ctrl+Alt+Q) 실패: {e}");
-            return Err(e);
-        }
 
-        println!("의미들 UIA PoC — Ctrl+Alt+S 선택 텍스트 캡처, Ctrl+Alt+Q 종료");
+        println!("의미들 UIA PoC — Ctrl+Alt+S 선택 텍스트 캡처, Esc 종료");
 
         let mut msg = MSG::default();
         loop {
-            if QUIT.load(Ordering::Relaxed) {
-                break;
+            // Esc 폴링 + 비블로킹 메시지 펌프
+            let mut has_msg = false;
+            while unsafe { PeekMessageW(&mut msg, Some(hwnd), 0, 0, PM_REMOVE).0 != 0 } {
+                has_msg = true;
+                unsafe {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
             }
-            let ret = unsafe { GetMessageW(&mut msg, Some(hwnd), 0, 0) };
-            let r = ret.0;
-            if r == -1 {
-                eprintln!("GetMessageW 오류");
-                break;
+            if !has_msg {
+                std::thread::sleep(std::time::Duration::from_millis(10));
             }
-            if r == 0 {
+            if (unsafe { GetAsyncKeyState(0x1B) } as u16 & 0x8000) != 0 {
                 break;
-            }
-            unsafe {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
             }
         }
 
         let _ = unsafe { UnregisterHotKey(Some(hwnd), ID_CAPTURE) };
-        let _ = unsafe { UnregisterHotKey(Some(hwnd), ID_QUITS) };
     }
     Ok(())
 }

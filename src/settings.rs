@@ -12,8 +12,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 pub const VERSION: &str = "의미들 v0.1.0";
-/// 오버라이드되지 않는 종료 단축키 — 녹음 충돌 판정 기준
-pub const QUIT_COMBO: &str = "Ctrl+Alt+Q";
 
 // ─────────────────────────── 설정 데이터 ───────────────────────────
 
@@ -250,7 +248,6 @@ const FOOTER_H: f32 = 46.0;
 struct SettingsApp {
     config: Config,
     recording: bool,
-    conflict: bool,
 }
 
 impl SettingsApp {
@@ -258,7 +255,6 @@ impl SettingsApp {
         Self {
             config,
             recording: false,
-            conflict: false,
         }
     }
 
@@ -336,8 +332,6 @@ impl SettingsApp {
         if let Some((mods, vk)) = captured {
             self.config.hotkey_modifiers = mods;
             self.config.hotkey_vk = vk;
-            let combo = config_combo_str(mods, vk);
-            self.conflict = combo == QUIT_COMBO;
             self.recording = false;
         }
     }
@@ -433,9 +427,6 @@ fn hotkey_box(ui: &mut egui::Ui, rect: egui::Rect, tok: &tokens::Tokens, app: &m
     let resp = ui.interact(pr, ui.id().with("hotkey"), egui::Sense::click());
     if resp.clicked() {
         app.recording = !app.recording;
-        if !app.recording {
-            app.conflict = false;
-        }
     }
     let bg = if app.recording { tok.accent } else { tok.example_bg };
     let fg = if app.recording { tok.card_bg } else { tok.accent };
@@ -548,8 +539,7 @@ impl eframe::App for MainApp {
 
         let tok = tokens::tokens(dark_theme(&self.inner.config));
         // 충돌 경고 행 추가에 따른 창 높이 조정
-        let conflict_h = if self.inner.conflict { 22.0 } else { 0.0 };
-        let needed_h = (TOP_PAD + ROW_H * 4.0 + ROW_GAP * 3.0 + FOOTER_GAP + FOOTER_H + conflict_h).ceil() as f32;
+        let needed_h = (TOP_PAD + ROW_H * 4.0 + ROW_GAP * 3.0 + FOOTER_GAP + FOOTER_H).ceil() as f32;
         if (needed_h - self.last_height).abs() > 1.0 {
             self.last_height = needed_h;
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(WINDOW_W, needed_h)));
@@ -587,24 +577,6 @@ impl eframe::App for MainApp {
                     },
                 );
                 y += ROW_H;
-
-                if self.inner.conflict {
-                    let err_rect = egui::Rect::from_min_max(
-                        egui::Pos2::new(rect.left() + 20.0, y + 2.0),
-                        egui::Pos2::new(rect.right() - 20.0, y + 22.0),
-                    );
-                    let galley = ui.painter().layout_no_wrap(
-                        "종료 단축키와 겹칩니다".to_string(),
-                        egui::FontId::proportional(11.0),
-                        self.inner.red(),
-                    );
-                    ui.painter().galley(
-                        err_rect.center() - egui::Vec2::new(galley.size().x / 2.0, galley.size().y / 2.0),
-                        galley,
-                        self.inner.red(),
-                    );
-                    y += 20.0;
-                }
                 y += ROW_GAP;
 
                 // ── 테마 행 ──

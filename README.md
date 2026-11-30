@@ -16,10 +16,22 @@ cargo build --release --bin 의미들
 
 기본 동작:
 - 텍스트 선택 → `Ctrl+Alt+S` → 커서 위치에 의미 팝업
-- `Ctrl+Alt+Q` — 종료
 - 트레이 좌클릭/우클릭 메뉴 → 설정 창 (단축키 재설정·테마·위치·글자 크기·자동 시작)
 
 실제 사전 DB(`data/ko_dict.db`)는 NIKL 공식 덤프 정제(`tools/distill_krdict.py`)로 만들어지며 직접 재배포하지 않는다 — 예문의 신문·출판물 인용은 오픈소스가 아니고 라이선스는 CC BY-SA 2.0 KR 이다.
+
+## 릴리즈
+
+릴리즈는 GitHub Release CI가 태그 `v*` push를 트리거로 수행한다 (`.github/workflows/release.yml`) — CI(`ci.yml`)는 main/PR마다 빌드를 확인한다.
+
+1. 버전 bump: `Cargo.toml` `version`과 `src/settings.rs`의 `VERSION` 상수(`"의미들 vX.Y.Z"`)를 함께 갱신
+2. 커밋 후 태그: `git tag vX.Y.Z`
+3. `git push origin main && git push origin vX.Y.Z`
+4. CI가 Release를 자동 생성 — 포터블 ZIP + 설치 프로그램(per-user)을 `dist/`에 빌드해 GitHub Release에 첨부
+
+릴리즈 본문에는 사전 데이터(`data/ko_dict.db`)를 재배포하지 않는다는 주의가 포함된다.
+
+릴리즈 페이지에는 포터블 ZIP + 설치 프로그램만 올라간다. MSIX 패키지는 **Release에 올리지 않고** Actions 워크플로 artifact로만 남아 Store 제출에만 쓴다 (서명되지 않은 상태, Microsoft가 제출 시 다시 서명). 사전 데이터는 MSIX에도 포함하지 않는다.
 
 ## 라이선스
 

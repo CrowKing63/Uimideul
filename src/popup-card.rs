@@ -2,7 +2,7 @@
 //!
 //! 샘플(`의미들-샘플` — src/main.rs)과 실앱(`의미들` — src/real-app.rs)이 이 모듈을 공유한다.
 //! - 무경계선·투명·항상-최상위 윈도우, WS_EX_NOACTIVATE(포커스 비탈취) + WS_EX_TOOLWINDOW
-//! - 닫기: × 버튼 클릭만 (NOACTIVATE — Esc는 들어오지 않는다)
+//! - 닫기: × 버튼 클릭 또는 Esc — NOACTIVATE 창이라 키 이벤트를 수신하지 못하므로 GetAsyncKeyState로 폴링
 //! - 카드: 라운딩 모서리, **최대 높이 한도 + 내부 스크롤** (모니터 높이의 65%)
 //! - 헤더(단어 + ×) 고정 핀, 품사 배지·의미 목록·동의어·푸터는 스크롤 영역
 //!
@@ -157,7 +157,26 @@ mod dwm {
         cx_right_window: -1,
         cy_bottom_window: -1,
     };
+
+    // NOACTIVATE 창은 포커스 키 이벤트를 받지 못한다 — Esc는 GetAsyncKeyState로 폴링해야 한다
+    #[link(name = "user32")]
+    extern "system" {
+        pub fn GetAsyncKeyState(vkey: i32) -> i16;
+    }
 }
+
+/// Windows: VK 키 상태 (key down은 high bit 기준)
+#[cfg(target_os = "windows")]
+unsafe fn get_async_key_state(vkey: i32) -> bool {
+    (dwm::GetAsyncKeyState(vkey) as u16 & 0x8000) != 0
+}
+
+#[cfg(not(target_os = "windows"))]
+unsafe fn get_async_key_state(_vkey: i32) -> bool {
+    false
+}
+
+const VK_ESCAPE: i32 = 0x1B;
 
 // 레이아웃 상수 (논리 픽셀)
 pub const CARD_W: f32 = 392.0; // 카드 폭
@@ -209,6 +228,8 @@ pub struct PopupApp {
     /// notice 모드 — Some(메시지)면 안내 메시지 카드로 렌더링하고 3초 후 자동 닫기
     notice: Option<String>,
     notice_started: Option<std::time::Instant>,
+    /// Esc 폴링 edge-trigger 상태
+    esc_down: bool,
 }
 
 impl PopupApp {
@@ -299,6 +320,7 @@ impl PopupApp {
             dark_theme,
             notice_started: notice.as_ref().map(|_| std::time::Instant::now()),
             notice,
+            esc_down: false,
         }
     }
 
@@ -353,6 +375,16 @@ impl eframe::App for PopupApp {
 
     fn ui(&mut self, root_ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root_ui.ctx().clone();
+
+        // ── Esc 폴링 — NOACTIVATE 창은 키 이벤트를 받지 못하므로 GetAsyncKeyState로 감지 ──
+        let esc_pressed = unsafe { get_async_key_state(VK_ESCAPE) };
+        if esc_pressed && !self.esc_down {
+            self.esc_down = true;
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+            return;
+        }
+        self.esc_down = esc_pressed;
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
 
         // ── notice 모드 — 안내 메시지 카드 (3초 자동 닫기, §5.3) ──
         if let Some(notice_msg) = self.notice.clone() {
@@ -761,9 +793,11 @@ impl eframe::App for PopupApp {
                                 egui::RichText::new("출처 · 표준국어대사전 (NIKL)").size(12.0).color(tok.text_muted),
                             ));
                             ui.with_layout(egui::Layout::right_to_left(Align::TOP), |ui| {
-                                ui.add(egui::Label::new(
-                                    egui::RichText::new(self.footer_right.clone()).size(12.0).color(tok.text_muted),
-                                ));
+                                if !self.footer_right.is_empty() {
+                                    ui.add(egui::Label::new(
+                                        egui::RichText::new(self.footer_right.clone()).size(12.0).color(tok.text_muted),
+                                    ));
+                                }
                             });
                         });
 

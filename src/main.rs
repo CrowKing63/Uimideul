@@ -99,7 +99,7 @@ fn main() -> eframe::Result<()> {
         current_entry(),
         None,
         None,
-        "더미 데이터 · × 로 닫기".to_string(),
+        "더미 데이터".to_string(),
         debug,
         scroll_hint,
         None,
