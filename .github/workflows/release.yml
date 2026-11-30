@@ -54,8 +54,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/의미들-Portable-*.zip
-            dist/의미들-Setup-*.exe
+            dist/Uimideul-Portable-*.zip
+            dist/Uimideul-Setup-*.exe
           body: |
             ## 의미들 ${{ github.ref_name }}
 
@@ -63,8 +63,8 @@ jobs:
 
             | 패키지 | 설명 |
             |---------|------|
-            | **의미들-Setup-${{ github.ref_name }}.exe** | 설치 프로그램 (per-user, 관리자 권한 불필요). %AppData%\의미들에 설치 (config.json·data/ko_dict.db 포함) |
-            | **의미들-Portable-${{ github.ref_name }}.zip** | 포터블 버전. 원하는 위치에 압축 해제 후 `의미들.exe`를 실행하면 됩니다. |
+            | **Uimideul-Setup-${{ github.ref_name }}.exe** | 설치 프로그램 (per-user, 관리자 권한 불필요). %AppData%\의미들에 설치 (config.json·data/ko_dict.db 포함) |
+            | **Uimideul-Portable-${{ github.ref_name }}.zip** | 포터블 버전. 원하는 위치에 압축 해제 후 `의미들.exe`를 실행하면 됩니다. |
 
             ### 사전 데이터 (CC BY-SA 2.0 KR)
             본 릴리즈는 사전 데이터(`data/ko_dict.db`)를 함께 배포합니다 — 국립국어원 한국어기초사전/표준국어대사전/우리말샘 데이터는 CC BY-SA 2.0 KR 라이선스입니다.

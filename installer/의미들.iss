@@ -1,4 +1,4 @@
-﻿; 의미들 Inno Setup 설치 스크립트
+; 의미들 Inno Setup 설치 스크립트
 ;
 ; [로컬 빌드] cargo build --release --bin "의미들" 후 iscc 실행:
 ;   scripts\package-portable.ps1 -Version 0.1.0
@@ -13,6 +13,7 @@
 ; CC BY-SA 2.0 KR 귀속 고지(LICENSE-DATA.md)를 설치 디렉터리에 함께 배포한다.
 
 #define AppName       "의미들"
+#define AppOutputName "Uimideul"
 ; CI는 /DAppVersion="x.y.z"로 덮어쓴다 (파일을 수정하지 않음). 로컬용 기본값: 0.1.0.
 #ifndef AppVersion
   #define AppVersion  "0.1.0"
@@ -35,7 +36,7 @@ DefaultDirName={userappdata}\{#AppName}
 DefaultGroupName={#AppName}
 AllowNoIcons=yes
 OutputDir=..\dist
-OutputBaseFilename={#AppName}-Setup-v{#AppVersion}
+OutputBaseFilename={#AppOutputName}-Setup-v{#AppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern

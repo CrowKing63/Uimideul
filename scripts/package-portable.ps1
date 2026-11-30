@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$Version  = "0.1.0",
     [string]$BuildDir = "dist/publish"
 )
@@ -36,7 +36,7 @@ $config = [ordered]@{
 }
 $config | ConvertTo-Json | Out-File -Encoding UTF8 "$out/config.json"
 
-$zipPath = Join-Path $root "dist/의미들-Portable-v$version.zip"
+$zipPath = Join-Path $root "dist/Uimideul-Portable-v$version.zip"
 Compress-Archive -Path "$out/*" -DestinationPath $zipPath -Force
 
-Write-Host "✅ dist/의미들-Portable-v$version.zip 생성 완료" -ForegroundColor Green
+Write-Host "✅ dist/Uimideul-Portable-v$version.zip 생성 완료" -ForegroundColor Green
