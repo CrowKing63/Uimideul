@@ -1,0 +1,122 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  UIMIDEUL_DATA_URL: https://github.com/CrowKing63/Uimideul-data/releases/download/data-v1.0.0/ko_dict.db
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Extract version from tag
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          Write-Host "RELEASE_VERSION=$version"
+          Add-Content -Path $env:GITHUB_ENV -Value "RELEASE_VERSION=$version"
+
+      - name: Build release binary
+        run: cargo build --release --bin "의미들"
+
+      - name: Fetch dictionary data
+        shell: pwsh
+        run: scripts/fetch-data.ps1
+
+      - name: Package portable ZIP
+        shell: pwsh
+        run: scripts/package-portable.ps1 -Version "${{ env.RELEASE_VERSION }}"
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          $env:PATH = [System.Environment]::GetEnvironmentVariable("PATH", "Machine") + ";" + $env:PATH
+          iscc installer/의미들.iss /DAppVersion="$version"
+
+      - name: Upload Release Asset
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/의미들-Portable-*.zip
+            dist/의미들-Setup-*.exe
+          body: |
+            ## 의미들 ${{ github.ref_name }}
+
+            ### 다운로드
+
+            | 패키지 | 설명 |
+            |---------|------|
+            | **의미들-Setup-${{ github.ref_name }}.exe** | 설치 프로그램 (per-user, 관리자 권한 불필요). %AppData%\의미들에 설치 (config.json·data/ko_dict.db 포함) |
+            | **의미들-Portable-${{ github.ref_name }}.zip** | 포터블 버전. 원하는 위치에 압축 해제 후 `의미들.exe`를 실행하면 됩니다. |
+
+            ### 사전 데이터 (CC BY-SA 2.0 KR)
+            본 릴리즈는 사전 데이터(`data/ko_dict.db`)를 함께 배포합니다 — 국립국어원 한국어기초사전/표준국어대사전/우리말샘 데이터는 CC BY-SA 2.0 KR 라이선스입니다.
+            - 출처: 국립국어원 (https://www.kodict.or.kr)
+            - 배포물 내 `LICENSE-DATA.md`에 출처/라이선스 고지가 함께 들어 있습니다.
+            - 이 앱은 국립국어원과 무관한 개인 개발자가 제작한 앱이며, 국립국어원은 이 앱에 관여하지 않았습니다.
+
+            ### 동작
+            - 텍스트 선택 → `Ctrl+Alt+S` → 커서 위치에 의미 팝업
+            - 트레이 아이콘 → 설정 창 (단축키 재설정·테마·위치·글자 크기·자동 시작)
+          fail_on_unmatched_files: true
+          overwrite: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # MSIX (Microsoft Store) package — a workflow artifact only, NOT a Release asset.
+  # The user downloads this from the Actions tab; it never appears on the Release page,
+  # and it is not published. (Unsigned; Microsoft re-signs it at Store submission.)
+  # The dictionary data (data/ko_dict.db) is bundled with attribution (LICENSE-DATA.md).
+  msix:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Extract version from tag
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          Write-Host "RELEASE_VERSION=$version"
+          Add-Content -Path $env:GITHUB_ENV -Value "RELEASE_VERSION=$version"
+
+      - name: Build release binary
+        run: cargo build --release --bin "의미들"
+
+      - name: Fetch dictionary data
+        shell: pwsh
+        run: scripts/fetch-data.ps1
+
+      - name: Package portable ZIP
+        shell: pwsh
+        run: scripts/package-portable.ps1 -Version "${{ env.RELEASE_VERSION }}"
+
+      - name: Package MSIX
+        shell: pwsh
+        run: scripts/package-msix.ps1 -Version "${{ env.RELEASE_VERSION }}" -BuildDir dist/publish
+
+      - name: Upload MSIX as workflow artifact (Store submission — NOT released)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Uimideul-msix-${{ github.ref_name }}
+          path: dist/의미들-*.msix

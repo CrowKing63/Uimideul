@@ -23,7 +23,9 @@ use popup_card::{
 use settings::Config;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(debug_assertions)]
 use std::fs::OpenOptions;
+#[cfg(debug_assertions)]
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -31,6 +33,11 @@ use std::path::PathBuf;
 ///
 /// TODO(임시 진단용): 데드락 디버깅용으로 추가함. 안정화 후 이 함수와 모든
 /// `log(...)` 호출부를 함께 제거할 것. (검사 대상: `grep -n "log(" src/real-app.rs`)
+///
+/// 데드락 디버깅이 끝났다고 판단될 때까지는 release 빌드에도 로그가 남는
+/// 게 아니라 debug 빌드에서만 로그를 남기도록 한다 (release 사용자는
+/// 로그 파일을 만들지 말아야 함).
+#[cfg(debug_assertions)]
 fn log(msg: &str) {
     let Some(dir) = std::env::var("LOCALAPPDATA").ok() else {
         return; // LOCALAPPDATA가 없으면 로깅을 조용히 건너뜀
@@ -51,6 +58,9 @@ fn log(msg: &str) {
             msg);
     }
 }
+
+#[cfg(not(debug_assertions))]
+fn log(_msg: &str) {}
 
 static SETTINGS_CHILD: Mutex<Option<std::process::Child>> = Mutex::new(None);
 static POPUP_CHILD: Mutex<Option<std::process::Child>> = Mutex::new(None);

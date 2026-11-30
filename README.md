@@ -1,4 +1,4 @@
-# 의미들
+﻿# 의미들
 
 Windows에서 어떤 앱에서든 텍스트를 선택하면 의미·정의·유의어를 팝업으로 보여주는 로컬 사전 앱 (국어사전 + 한영사전 + 동의어 — 한↔한 은 구현 범위, 영어 동의어는 미결정).
 
@@ -18,7 +18,7 @@ cargo build --release --bin 의미들
 - 텍스트 선택 → `Ctrl+Alt+S` → 커서 위치에 의미 팝업
 - 트레이 좌클릭/우클릭 메뉴 → 설정 창 (단축키 재설정·테마·위치·글자 크기·자동 시작)
 
-실제 사전 DB(`data/ko_dict.db`)는 NIKL 공식 덤프 정제(`tools/distill_krdict.py`)로 만들어지며 직접 재배포하지 않는다 — 예문의 신문·출판물 인용은 오픈소스가 아니고 라이선스는 CC BY-SA 2.0 KR 이다.
+실제 사전 DB(`data/ko_dict.db`)는 NIKL 공식 덤프 정제(`tools/distill_krdict.py`)로 만들어진다. `data/`는 gitignored이며 CI는 `scripts/fetch-data.ps1`(`UIMIDEUL_DATA_URL` 환경 변수)로 받는다. 데이터는 CC BY-SA 2.0 KR로 배포되며 배포물에 출처·라이선스 고지(`LICENSE-DATA.md`)를 함께 넣는다.
 
 ## 릴리즈
 
@@ -29,13 +29,13 @@ cargo build --release --bin 의미들
 3. `git push origin main && git push origin vX.Y.Z`
 4. CI가 Release를 자동 생성 — 포터블 ZIP + 설치 프로그램(per-user)을 `dist/`에 빌드해 GitHub Release에 첨부
 
-릴리즈 본문에는 사전 데이터(`data/ko_dict.db`)를 재배포하지 않는다는 주의가 포함된다.
+릴리즈 본문에는 사전 데이터(`data/ko_dict.db`)가 CC BY-SA 2.0 KR로 함께 배포된다는 안내가 포함된다.
 
-릴리즈 페이지에는 포터블 ZIP + 설치 프로그램만 올라간다. MSIX 패키지는 **Release에 올리지 않고** Actions 워크플로 artifact로만 남아 Store 제출에만 쓴다 (서명되지 않은 상태, Microsoft가 제출 시 다시 서명). 사전 데이터는 MSIX에도 포함하지 않는다.
+릴리즈 페이지에는 포터블 ZIP + 설치 프로그램만 올라간다. MSIX 패키지는 **Release에 올리지 않고** Actions 워크플로 artifact로만 남아 Store 제출에만 쓴다 (서명되지 않은 상태, Microsoft가 제출 시 다시 서명). MSIX에는 사전 데이터(`data/ko_dict.db`)가 함께 포함된다 (출처·라이선스 고지 포함).
 
 ## 라이선스
 
-[MIT](LICENSE). 코드는 MIT이며, 사전 데이터(예문)는 예문 재배포가 금지되어 코드와 별도로 배포한다.
+[MIT](LICENSE). 코드는 MIT이며, 사전 데이터(CC BY-SA 2.0 KR)는 출처·라이선스 고지(`LICENSE-DATA.md`)를 함께 배포한다 — [사전 데이터 라이선스 안내](LICENSE-DATA.md) 참조.
 
 ## 상태
 

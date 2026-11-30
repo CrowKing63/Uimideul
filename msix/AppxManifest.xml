@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  의미들 MSIX 패키지 매니페스트 (전통 데스크톱 Rust 앱을 패키징)
+  - EntryPoint="Windows.FullTrustApplication": Win32 데스크톱 앱이 MSIX 안에서 full-trust로 실행되도록 하는 핵심 속성.
+  - Publisher는 서명 인증서 Subject(CN=CrowKing63)와 일치해야 한다.
+  - 모든 권한은 필요 (전역 단축키/시스템 트레이/UIA COM 접근 + 로컬 DB 로드) → runFullTrust.
+-->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap uap5">
+  <Identity Name="CrowKing63.Uimideul" Version="0.1.0.0" Publisher="CN=4359A7FD-BCFE-4383-BAF1-A1E18C9DE98A" ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>의미들</DisplayName>
+    <PublisherDisplayName>CrowKing63</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <Description>Windows에서 어떤 앱에서든 텍스트를 선택하면 의미·정의·유의어를 팝업으로 보여주는 로컬 사전 앱</Description>
+  </Properties>
+
+  <Resources>
+    <Resource Language="ko-KR" />
+  </Resources>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+
+  <Applications>
+    <Application Id="Uimideul" Executable="의미들.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="의미들"
+        Description="Windows에서 어떤 앱에서든 텍스트를 선택하면 의미·정의·유의어를 팝업으로 보여주는 로컬 사전 앱"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png"
+        BackgroundColor="#7C3AED" />
+      <!-- 시작 프로그램 등록: MSIX 앱은 레지스트리 Run 키를 쓸 수 없다.
+           WindowsApps 폴더 안 파일은 로그인 시(권한 없는 사용자) 실행이 차단되어 자동 실행이
+           조용히 실패한다. windows.startupTask 확장으로 등록하면 작업 관리자/설정 > 앱 >
+           시작 프로그램에 표시되어 사용자가 켜고 끌 수 있다. -->
+      <Extensions>
+        <uap5:Extension Category="windows.startupTask" Executable="의미들.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:StartupTask TaskId="Uimideul" Enabled="true" DisplayName="의미들" />
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>
