@@ -455,12 +455,16 @@ fn entry_from(word: &str, data: Option<uimideul::EntryData>) -> Entry {
     match data {
         Some(d) => Entry {
             word: d.word.clone(),
+            hanja: d.hanja.clone(),
+            romanized: d.romanized.clone(),
             pos: d.pos.clone(),
             meanings: d.meanings.iter().map(|m| Meaning {
                 definition: m.definition.clone(),
                 example: m.example.clone(),
+                example_translation: m.example_translation.clone(),
             }).collect(),
             synonyms: d.synonyms.clone(),
+            related: d.related.clone(),
             notfound: false,
         },
         None => Entry::empty(word),

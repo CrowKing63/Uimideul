@@ -16,7 +16,6 @@ pub fn candidate_fallbacks(word: &str) -> Vec<(String, &'static str)> {
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
 
-    // 1) 조사 제거 — 긴 것부터, 후보 길이 2자 이상
     for p in PARTICLES {
         if word.ends_with(p) {
             let stem: String = word
@@ -29,7 +28,6 @@ pub fn candidate_fallbacks(word: &str) -> Vec<(String, &'static str)> {
         }
     }
 
-    // 2) 어미 복원 — 어미 제거 + "다" 복원
     for suf in ENDINGS {
         if word.ends_with(suf) {
             let stem: String = word
@@ -48,7 +46,6 @@ pub fn candidate_fallbacks(word: &str) -> Vec<(String, &'static str)> {
     out
 }
 
-/// 그룹 ≥ MIN_GROUP_SYLLABLES 인 ≥2 그룹 분할을 전부 열거
 fn enumerate_splits(chars: &[char]) -> Vec<Vec<Vec<char>>> {
     let mut out = Vec::new();
     fn rec(
@@ -74,13 +71,6 @@ fn enumerate_splits(chars: &[char]) -> Vec<Vec<Vec<char>>> {
     out
 }
 
-/// 복합어 분할 후보 열거 — 정확·조사·어미 폴백이 전부 실패할 때 호출됨.
-/// `exists`는 그룹 존재 여부 판정 함수(DB 또는 bool 클로저).
-/// 가나다순 비교용 랭크 벡터 — (초성, 중성, 종성)을 바로 순서대로 비교한다.
-/// 유니코드 음절 코드포인트 디컴포지션:
-///   initial = code / (21*28), medial = (code % (21*28)) / 28, final = code % 28
-///   (21 = 중성 수, 28 = 종성 수)
-/// 한글이 아닌 문자는(통상 불가하지만 방어) 최상위 랭크(99, *, 0)로 분류한다.
 fn hangul_rank(word: &str) -> Vec<(u8, u8, u8)> {
     word.chars()
         .map(|c| {
@@ -94,8 +84,6 @@ fn hangul_rank(word: &str) -> Vec<(u8, u8, u8)> {
         .collect()
 }
 
-/// 발견된 그룹을 중복 제거(순서 유지) → (글자 수 *많은 순*, 같은 길이면 가나다순) 정렬.
-/// UI 상한 적용(8개) 전 단계에서 정렬한다.
 pub fn compound_candidates_with(word: &str, exists: &dyn Fn(&str) -> bool) -> Vec<String> {
     let chars: Vec<char> = word.chars().collect();
     if chars.len() < 2 * MIN_GROUP_SYLLABLES {
@@ -121,19 +109,16 @@ pub fn compound_candidates_with(word: &str, exists: &dyn Fn(&str) -> bool) -> Ve
     ordered.sort_by(|a, b| {
         let ca = a.chars().count();
         let cb = b.chars().count();
-        cb.cmp(&ca) // 글자 수 많은 순
-            .then_with(|| hangul_rank(a).cmp(&hangul_rank(b))) // 같으면 가나다순
+        cb.cmp(&ca)
+            .then_with(|| hangul_rank(a).cmp(&hangul_rank(b)))
     });
 
     ordered
 }
 
-/// 조회 결과 — 승리 경로를 식별할 수 있다. UI 정책은 호출자 책임.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LookupOutcome {
-    /// 정확 일치 히트 (단어 = 선택된 단어)
     Exact(String),
-    /// 폴백 스택에 의해 매칭된 단어 + 전략
     Fallback(String, &'static str),
     Compound(Vec<String>),
     NotFound,
@@ -190,16 +175,26 @@ pub fn exact_query(conn: &Connection, word: &str) -> bool {
 }
 
 #[cfg(feature = "db")]
+pub fn has_ko_sense(conn: &Connection, word: &str) -> bool {
+    conn.query_row(
+        "SELECT 1 FROM senses s JOIN entries e ON s.entry_id = e.id WHERE e.headword = ? AND s.def_lang = 'ko' LIMIT 1",
+        [word],
+        |_| Ok(1),
+    )
+    .optional()
+    .unwrap_or(None)
+    .is_some()
+}
+
+#[cfg(feature = "db")]
 pub fn compound_candidates(conn: &Connection, word: &str) -> Vec<String> {
     compound_candidates_with(word, &|w| exact_query(conn, w))
 }
 
 #[cfg(feature = "db")]
 pub fn lookup(conn: &Connection, word: &str) -> LookupOutcome {
-    let exactly = exact_query(conn, word);
-    let fallback_ok = |w: &str| exact_query(conn, w);
-    let group_ok = |w: &str| exact_query(conn, w);
-    lookup_pure(word, exactly, &fallback_ok, &group_ok)
+    let defined = |w: &str| has_ko_sense(conn, w);
+    lookup_pure(word, defined(word), &defined, &defined)
 }
 
 
@@ -233,6 +228,14 @@ pub fn pos_label(raw: &str) -> Option<String> {
     )
 }
 
+pub fn has_hangul(s: &str) -> bool {
+    s.chars().any(|c| {
+        ('\u{ac00}'..='\u{d7a3}').contains(&c)
+            || ('\u{1100}'..='\u{11ff}').contains(&c)
+            || ('\u{3130}'..='\u{318f}').contains(&c)
+    })
+}
+
 pub fn strip_relation_suffix(related: &str) -> &str {
     let bytes = related.as_bytes();
     let end = bytes.len();
@@ -250,6 +253,7 @@ pub fn strip_relation_suffix(related: &str) -> &str {
 pub struct MeaningData {
     pub definition: String,
     pub example: Option<String>,
+    pub example_translation: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -258,7 +262,13 @@ pub struct EntryData {
     pub pos: Vec<String>,
     pub meanings: Vec<MeaningData>,
     pub synonyms: Vec<String>,
+    pub related: Vec<String>,
+    pub hanja: Option<String>,
+    pub romanized: Option<String>,
 }
+
+#[cfg(feature = "db")]
+const SOURCE_RANK_SQL: &str = "CASE e.priority WHEN 9 THEN 0 WHEN 6 THEN 1 WHEN 8 THEN 2 WHEN 3 THEN 3 WHEN 5 THEN 4 WHEN 1 THEN 5 WHEN 2 THEN 6 ELSE 7 END";
 
 #[cfg(feature = "db")]
 pub fn fetch_entry(conn: &Connection, word: &str) -> Option<EntryData> {
@@ -276,13 +286,16 @@ pub fn fetch_entry(conn: &Connection, word: &str) -> Option<EntryData> {
     let mut pos: Vec<String> = Vec::new();
     {
         let mut stmt = conn
-            .prepare("SELECT DISTINCT pos FROM entries WHERE headword = ? AND pos IS NOT NULL AND pos != ''")
+            .prepare(&format!(
+                "SELECT pos FROM entries e WHERE e.headword = ? AND e.pos IS NOT NULL AND e.pos != '' ORDER BY {}, e.id",
+                SOURCE_RANK_SQL
+            ))
             .ok()?;
         let rows = stmt.query_map([word], |r| r.get::<_, String>(0)).ok()?;
         for row in rows {
             if let Ok(p) = row {
                 if let Some(label) = pos_label(&p) {
-                    if !pos.contains(&label) {
+                    if has_hangul(&label) && !pos.contains(&label) {
                         pos.push(label);
                     }
                 }
@@ -293,22 +306,35 @@ pub fn fetch_entry(conn: &Connection, word: &str) -> Option<EntryData> {
     let mut meanings: Vec<MeaningData> = Vec::new();
     {
         let mut stmt = conn
-            .prepare("SELECT s.id, s.definition FROM senses s JOIN entries e ON s.entry_id = e.id WHERE e.headword = ? AND s.def_lang = 'ko' ORDER BY s.id")
+            .prepare(&format!(
+                "SELECT s.id, s.definition FROM senses s JOIN entries e ON s.entry_id = e.id WHERE e.headword = ? AND s.def_lang = 'ko' ORDER BY {}, e.id, s.id",
+                SOURCE_RANK_SQL
+            ))
             .ok()?;
-        let rows = stmt.query_map([word], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
-        }).ok()?;
+        let rows = stmt
+            .query_map([word], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })
+            .ok()?;
         for row in rows {
             if let Ok((sense_id, definition)) = row {
-                let example: Option<String> = conn
+                let example: Option<(String, Option<String>)> = conn
                     .query_row(
-                        "SELECT source_text FROM examples WHERE sense_id = ? AND source_text IS NOT NULL AND source_text != '' LIMIT 1",
+                        "SELECT source_text, translation FROM examples WHERE sense_id = ? AND source_text IS NOT NULL AND source_text != '' ORDER BY CASE WHEN translation IS NOT NULL AND translation != '' THEN 0 ELSE 1 END, id LIMIT 1",
                         [sense_id],
-                        |r| r.get::<_, String>(0),
+                        |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)),
                     )
                     .optional()
                     .unwrap_or(None);
-                meanings.push(MeaningData { definition, example });
+                let example_translation = example
+                    .as_ref()
+                    .and_then(|(_, t)| t.clone())
+                    .filter(|t| !t.is_empty());
+                meanings.push(MeaningData {
+                    definition,
+                    example: example.as_ref().map(|(t, _)| t.clone()),
+                    example_translation,
+                });
             }
         }
     }
@@ -332,7 +358,67 @@ pub fn fetch_entry(conn: &Connection, word: &str) -> Option<EntryData> {
         }
     }
 
-    Some(EntryData { word: word.to_string(), pos, meanings, synonyms })
+    let mut related: Vec<String> = Vec::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT DISTINCT r.related FROM relations r JOIN entries e ON r.entry_id = e.id WHERE e.headword = ? AND r.type = '비슷한말' ORDER BY r.related")
+            .ok()?;
+        let rows = stmt.query_map([word], |r| r.get::<_, String>(0)).ok()?;
+        for row in rows {
+            if let Ok(related_raw) = row {
+                let check = strip_relation_suffix(&related_raw);
+                if check.is_empty()
+                    || check == word
+                    || related.contains(&related_raw)
+                    || synonyms.contains(&related_raw)
+                {
+                    continue;
+                }
+                if exact_query(conn, check) {
+                    related.push(related_raw);
+                }
+            }
+        }
+    }
+
+    let hanja: Option<String> = {
+        let mut stmt = conn
+            .prepare("SELECT DISTINCT hanja FROM entries WHERE headword = ? AND hanja IS NOT NULL AND hanja != '' LIMIT 2")
+            .ok()?;
+        let options: Vec<String> = stmt
+            .query_map([word], |r| r.get::<_, String>(0))
+            .ok()?
+            .filter_map(|r| r.ok())
+            .collect();
+        if options.len() == 1 {
+            options.into_iter().next()
+        } else {
+            None
+        }
+    };
+
+    let romanized: Option<String> = hanja.as_ref().and_then(|h| {
+        conn.query_row(
+            &format!(
+                "SELECT romanized FROM entries e WHERE e.headword = ? AND e.romanized IS NOT NULL AND e.romanized != '' ORDER BY CASE WHEN e.hanja = ? THEN 0 ELSE 1 END, {}, e.id LIMIT 1",
+                SOURCE_RANK_SQL
+            ),
+            rusqlite::params![word, h],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .unwrap_or(None)
+    });
+
+    Some(EntryData {
+        word: word.to_string(),
+        pos,
+        meanings,
+        synonyms,
+        related,
+        hanja,
+        romanized,
+    })
 }
 
 #[cfg(feature = "db")]
@@ -362,11 +448,15 @@ pub fn lookup_entry(conn: &Connection, word: &str) -> LookupResult {
                 matched_word: None,
             }
         }
-        LookupOutcome::NotFound => LookupResult {
-            entry: None,
-            candidates: None,
-            matched_word: None,
-        },
+        LookupOutcome::NotFound => {
+            let entry = fetch_entry(conn, word);
+            let matched_word = entry.as_ref().map(|_| word.to_string());
+            LookupResult {
+                entry,
+                candidates: None,
+                matched_word,
+            }
+        }
     }
 }
 
@@ -553,6 +643,16 @@ mod tests {
     }
 
     #[test]
+    fn has_hangul_detects_syllables_and_jamo() {
+        assert!(has_hangul("명사"));
+        assert!(has_hangul("관·명"));
+        assert!(has_hangul("한글ㅗ"));
+        assert!(!has_hangul("noun"));
+        assert!(!has_hangul("n"));
+        assert!(!has_hangul("propn"));
+    }
+
+    #[test]
     fn strip_relation_suffix_cases() {
         assert_eq!(strip_relation_suffix("고려-2"), "고려");
         assert_eq!(strip_relation_suffix("고려-12"), "고려");
@@ -597,6 +697,11 @@ mod db_tests {
     #[test]
     fn lookup_fallback_via_particle() {
         let conn = test_conn(&["사과"]);
+        conn.execute(
+            "INSERT INTO senses (id, entry_id, definition, def_lang) VALUES (1, 1, '과일의 하나.', 'ko')",
+            [],
+        )
+        .unwrap();
         match lookup(&conn, "사과를") {
             LookupOutcome::Fallback(w, _) => assert_eq!(w, "사과"),
             other => panic!("fallback expected, got {:?}", other),
@@ -681,15 +786,30 @@ mod db_tests {
     }
 
     #[test]
-    fn non_chip_relation_types_are_excluded() {
-        let conn = test_conn(&["사과", "비슷한단어"]);
+    fn similar_word_type_goes_to_related_not_synonyms() {
+        let conn = test_conn(&["사과", "비슷한단어", "다른단어"]);
         conn.execute(
             "INSERT INTO relations (entry_id, related, type) VALUES (1, '비슷한단어', '비슷한말')",
             [],
         )
         .unwrap();
+        conn.execute(
+            "INSERT INTO relations (entry_id, related, type) VALUES (1, '다른단어', '반대말')",
+            [],
+        )
+        .unwrap();
         let entry = fetch_entry(&conn, "사과").expect("entry should exist");
-        assert!(entry.synonyms.is_empty(), "비슷한말 is a Phase 2 section, not a chip: {:?}", entry.synonyms);
+        assert!(
+            entry.synonyms.is_empty(),
+            "비슷한말 is not a synonym chip: {:?}",
+            entry.synonyms
+        );
+        assert_eq!(
+            entry.related,
+            vec!["비슷한단어".to_string()],
+            "비슷한말 collects into related; 반대말 is out of scope: {:?}",
+            entry.related
+        );
     }
 
     #[test]
@@ -716,5 +836,198 @@ mod db_tests {
     fn fetch_entry_returns_none_for_missing_word() {
         let conn = test_conn(&["사과"]);
         assert!(fetch_entry(&conn, "없는단어").is_none());
+    }
+
+    #[test]
+    fn gating_stub_exact_misses_and_rescue_works() {
+        let conn = test_conn(&["사과", "먹다"]);
+        conn.execute(
+            "INSERT INTO senses (id, entry_id, definition, def_lang) VALUES (1, 2, '먹는 행위.', 'ko')",
+            [],
+        )
+        .unwrap();
+        assert!(!has_ko_sense(&conn, "사과"), "stub: registered but no ko sense");
+        assert!(has_ko_sense(&conn, "먹다"));
+        assert_eq!(
+            lookup(&conn, "사과를"),
+            LookupOutcome::NotFound,
+            "stub exact hit is demoted; the particle-stripped 사과 is gated too"
+        );
+        assert!(matches!(lookup(&conn, "먹다"), LookupOutcome::Exact(_)));
+        match lookup(&conn, "먹었다") {
+            LookupOutcome::Fallback(w, strategy) => {
+                assert_eq!(w, "먹다");
+                assert_eq!(strategy, "어미 복원");
+            }
+            other => panic!("rescue expected, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn compound_stub_groups_excluded() {
+        let conn = test_conn(&["국제", "도시"]);
+        conn.execute(
+            "INSERT INTO senses (id, entry_id, definition, def_lang) VALUES (1, 2, '도시의 정의.', 'ko')",
+            [],
+        )
+        .unwrap();
+        match lookup(&conn, "국제도시") {
+            LookupOutcome::Compound(ws) => assert_eq!(ws, vec!["도시".to_string()]),
+            other => panic!("compound expected, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn lookup_entry_registered_stub_renders_guidance() {
+        let conn = test_conn(&["사과"]);
+        let result = lookup_entry(&conn, "사과");
+        let entry = result
+            .entry
+            .expect("registered stub must render a guidance entry, not none");
+        assert!(entry.meanings.is_empty());
+        assert_eq!(result.matched_word.as_deref(), Some("사과"));
+
+        let missing = lookup_entry(&conn, "없는단어");
+        assert!(missing.entry.is_none(), "unregistered word stays notfound");
+    }
+
+    #[test]
+    fn sense_order_follows_source_authority() {
+        let conn = test_conn(&["사과"]);
+        conn.execute(
+            "INSERT INTO entries (id, headword, pos, source, priority) VALUES (2, '사과', 'noun', 'test', 9)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO entries (id, headword, pos, source, priority) VALUES (3, '사과', 'noun', 'test', 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO senses (id, entry_id, definition, def_lang) VALUES (1, 1, '순위 없음', 'ko')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO senses (id, entry_id, definition, def_lang) VALUES (2, 2, 'stdict', 'ko')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO senses (id, entry_id, definition, def_lang) VALUES (3, 3, 'kaikki', 'ko')",
+            [],
+        )
+        .unwrap();
+        let entry = fetch_entry(&conn, "사과").expect("entry should exist");
+        let definitions: Vec<&str> = entry
+            .meanings
+            .iter()
+            .map(|m| m.definition.as_str())
+            .collect();
+        assert_eq!(
+            definitions,
+            vec!["stdict", "kaikki", "순위 없음"],
+            "priority 9 → 1 → 0(tail)"
+        );
+    }
+
+    #[test]
+    fn example_prefers_translation_then_id() {
+        let conn = test_conn(&["사과"]);
+        conn.execute(
+            "INSERT INTO senses (id, entry_id, definition, def_lang) VALUES (1, 1, '과일의 하나.', 'ko')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO examples (id, sense_id, source_text, translation) VALUES (1, 1, '첫째 예문', NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO examples (id, sense_id, source_text, translation) VALUES (2, 1, '둘째 예문', '번역')",
+            [],
+        )
+        .unwrap();
+        let entry = fetch_entry(&conn, "사과").expect("entry should exist");
+        assert_eq!(entry.meanings[0].example.as_deref(), Some("둘째 예문"));
+        assert_eq!(entry.meanings[0].example_translation.as_deref(), Some("번역"));
+    }
+
+    #[test]
+    fn hanja_annotation_single_value_only() {
+        let conn = test_conn(&["교육", "사과"]);
+        conn.execute(
+            "INSERT INTO entries (id, headword, pos, source, hanja, romanized) VALUES (3, '교육', 'noun', 'test', '敎育', 'gyoyuk')",
+            [],
+        )
+        .unwrap();
+        let entry = fetch_entry(&conn, "교육").expect("entry should exist");
+        assert_eq!(entry.hanja.as_deref(), Some("敎育"));
+        assert_eq!(entry.romanized.as_deref(), Some("gyoyuk"));
+
+        conn.execute(
+            "INSERT INTO entries (id, headword, pos, source, hanja, romanized) VALUES (4, '사과', 'noun', 'test', '司果', 'sagwa')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO entries (id, headword, pos, source, hanja, romanized) VALUES (5, '사과', 'noun', 'test', '四果', NULL)",
+            [],
+        )
+        .unwrap();
+        let apple = fetch_entry(&conn, "사과").expect("entry should exist");
+        assert_eq!(
+            apple.hanja,
+            None,
+            "multiple distinct hanja values suppress the annotation"
+        );
+        assert_eq!(apple.romanized, None, "romanized only when hanja is shown");
+    }
+
+    #[test]
+    fn romanized_prefers_hanja_holding_entry() {
+        let conn = test_conn(&["교육"]);
+        conn.execute(
+            "INSERT INTO entries (id, headword, pos, source, hanja, romanized) VALUES (2, '교육', 'noun', 'test', NULL, 'OTHER')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO entries (id, headword, pos, source, hanja, romanized) VALUES (3, '교육', 'noun', 'test', '敎育', 'gyoyuk')",
+            [],
+        )
+        .unwrap();
+        let entry = fetch_entry(&conn, "교육").expect("entry should exist");
+        assert_eq!(entry.hanja.as_deref(), Some("敎育"));
+        assert_eq!(
+            entry.romanized.as_deref(),
+            Some("gyoyuk"),
+            "romanized from the hanja-holding entry wins"
+        );
+    }
+
+    #[test]
+    fn pos_pills_require_hangul() {
+        let conn = test_conn(&["각본"]);
+        conn.execute("UPDATE entries SET pos = 'n' WHERE id = 1", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO entries (id, headword, pos, source) VALUES (2, '각본', '명사', 'test')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO entries (id, headword, pos, source) VALUES (3, '각본', 'unknown', 'test')",
+            [],
+        )
+        .unwrap();
+        let entry = fetch_entry(&conn, "각본").expect("entry should exist");
+        assert_eq!(
+            entry.pos,
+            vec!["명사".to_string()],
+            "'n' and 'unknown' are suppressed, the hangul label is kept"
+        );
     }
 }

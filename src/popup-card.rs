@@ -9,6 +9,7 @@ use egui::{
 pub struct Meaning {
     pub definition: String,
     pub example: Option<String>,
+    pub example_translation: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -17,6 +18,9 @@ pub struct Entry {
     pub pos: Vec<String>,
     pub meanings: Vec<Meaning>,
     pub synonyms: Vec<String>,
+    pub related: Vec<String>,
+    pub hanja: Option<String>,
+    pub romanized: Option<String>,
     pub notfound: bool,
 }
 
@@ -27,6 +31,9 @@ impl Entry {
             pos: Vec::new(),
             meanings: Vec::new(),
             synonyms: Vec::new(),
+            related: Vec::new(),
+            hanja: None,
+            romanized: None,
             notfound: true,
         }
     }
@@ -160,6 +167,8 @@ const HEADER_H: f32 = 34.0;
 const CARD_CAP_RATIO: f32 = 0.65;
 pub const CARD_H_FALLBACK: f32 = 320.0;
 pub const MAX_CANDIDATES: usize = 8;
+pub const MEANING_CAP: usize = 8;
+pub const RELATED_CAP: usize = 12;
 
 
 #[derive(Clone, Copy)]
@@ -177,6 +186,7 @@ pub struct PopupApp {
     footer_right: String,
     debug: bool,
     scroll_hint: Option<f32>,
+    expanded: bool,
 
     card_h: f32,
     content_h: f32,
@@ -219,7 +229,6 @@ impl PopupApp {
             window.set_undecorated_shadow(false);
         }
 
-        // DWM 시스템 그림자·테두리 제거 + 툴립 동작 — hwnd는 매 프레임 NOACTIVATE 재확인에 필요하다
         let mut hwnd_keep: Option<isize> = None;
         #[cfg(target_os = "windows")]
         {
@@ -269,6 +278,7 @@ impl PopupApp {
             footer_right,
             debug,
             scroll_hint,
+            expanded: false,
             card_h: CARD_H_FALLBACK,
             content_h: 0.0,
             scroll_y: 0.0,
@@ -285,7 +295,6 @@ impl PopupApp {
         }
     }
 
-    /// 모니터 정보가 준비되면 한 번만 위치 배치
     fn center_if_ready(&mut self, ctx: &egui::Context) -> bool {
         if self.centered {
             return true;
@@ -325,11 +334,8 @@ impl PopupApp {
     }
 }
 
-// ─────────────────────────── eframe::App ───────────────────────────
 
 impl eframe::App for PopupApp {
-    // eframe 기본값은 rgba(12,12,12,180) — 카드 둥근 모서리 바깥으로 어두운 레이어가 비친다.
-    // 윈도우는 투명으로 둘 것이므로 완전 투명으로 덮어쓴다.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         [0.0, 0.0, 0.0, 0.0]
     }
@@ -337,7 +343,6 @@ impl eframe::App for PopupApp {
     fn ui(&mut self, root_ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root_ui.ctx().clone();
 
-        // ── Esc 폴링 — NOACTIVATE 창은 키 이벤트를 받지 못하므로 GetAsyncKeyState로 감지 ──
         let esc_pressed = unsafe { get_async_key_state(VK_ESCAPE) };
         if esc_pressed && !self.esc_down {
             self.esc_down = true;
@@ -347,7 +352,6 @@ impl eframe::App for PopupApp {
         self.esc_down = esc_pressed;
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
 
-        // ── notice 모드 — 안내 메시지 카드 (3초 자동 닫기, §5.3) ──
         if let Some(notice_msg) = self.notice.clone() {
             let elapsed = self.notice_started.map(|s| s.elapsed()).unwrap_or_default();
             if elapsed >= std::time::Duration::from_secs(3) {
@@ -390,7 +394,6 @@ impl eframe::App for PopupApp {
                 text_w,
             );
             let msg_h = galley.size().y;
-            // 메시지 줄 수만큼 높이 추정 (폰트 지터 0.5 + 간격)
             let full_h = pad_top + header_h + 14.0 + msg_h + 20.0 + 1.0 + 12.0 + 20.0 + pad_bottom;
 
             egui::CentralPanel::default()
@@ -405,7 +408,6 @@ impl eframe::App for PopupApp {
                         StrokeKind::Middle,
                     );
 
-                    // 헤더 — "의미들" 제목 + ×
                     let header_rect = Rect::from_min_size(Pos2::new(pad_x, pad_top), Vec2::new(text_w, header_h));
                     ui.scope_builder(
                         UiBuilder::new()
@@ -434,7 +436,6 @@ impl eframe::App for PopupApp {
                         },
                     );
 
-                    // 본문 메시지 — content scope로 위치를 정확하게
                     let content_rect = Rect::from_min_size(
                         Pos2::new(pad_x, pad_top + header_h + 14.0),
                         Vec2::new(text_w, msg_h),
@@ -449,7 +450,6 @@ impl eframe::App for PopupApp {
                         },
                     );
 
-                    // 푸터: 헤어라인 + 자동 사라짐 안내용
                     let footer_rect = Rect::from_min_size(
                         Pos2::new(pad_x, pad_top + header_h + 14.0 + msg_h + 20.0),
                         Vec2::new(text_w, 20.0),
@@ -470,7 +470,6 @@ impl eframe::App for PopupApp {
                     );
                 });
 
-            // 높이 측정 → resize
             if (full_h - self.card_h).abs() > 1.5 {
                 self.card_h = full_h;
                 ctx.send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(CARD_W, full_h)));
@@ -489,7 +488,6 @@ impl eframe::App for PopupApp {
         let header_h = HEADER_H;
         let card_radius = CARD_RADIUS;
 
-        // winit가 창 재크기 때 ex style을 덮어쓸 수 있어 매 프레임 다시 확인
         #[cfg(target_os = "windows")]
         if let Some(hwnd) = self.hwnd {
             unsafe {
@@ -505,7 +503,6 @@ impl eframe::App for PopupApp {
             }
         }
 
-        // 휠 스크롤 처리
         let raw_delta = ctx.input(|i| i.smooth_scroll_delta.y);
         if raw_delta != 0.0 {
             let viewport_h = (self.card_h - pad_top - header_h - pad_bottom).max(0.0);
@@ -521,9 +518,9 @@ impl eframe::App for PopupApp {
         let text_w = card_w - 2.0 * pad_x;
         let mut close_clicked = false;
         let mut tap: Option<String> = None;
+        let mut expand_clicked = false;
         let mut measured_content_h: f32 = 0.0;
 
-        // UIMIDEUL_DEBUG: 레이아웃 숫자 덤프 (샘플/검증 편의)
         if self.debug {
             eprintln!("[dbg] position={:?} candidates={}", self.position, self.candidates.as_ref().map(|c| c.len()).unwrap_or(0));
         }
@@ -543,12 +540,13 @@ impl eframe::App for PopupApp {
                     StrokeKind::Middle,
                 );
 
-                // ── 헤더 (고정 핀): 단어 + × ──
                 let header_rect = Rect::from_min_size(
                     Pos2::new(pad_x, pad_top),
                     Vec2::new(text_w, header_h),
                 );
                 let header_word = self.title.clone();
+                let header_hanja = self.entry.hanja.clone();
+                let header_romanized = self.entry.romanized.clone();
                 ui.scope_builder(
                     UiBuilder::new()
                         .max_rect(header_rect)
@@ -557,8 +555,49 @@ impl eframe::App for PopupApp {
                         let close_size = Vec2::new(26.0, 26.0);
                         ui.horizontal(|ui| {
                             ui.add(egui::Label::new(
-                                egui::RichText::new(header_word).size(27.0).strong().color(tok.text_primary),
+                                egui::RichText::new(header_word.clone()).size(27.0).strong().color(tok.text_primary),
                             ));
+                            if let Some(hanja) = header_hanja.as_ref() {
+                                let avail = text_w - 26.0 - 12.0
+                                    - ui
+                                        .painter()
+                                        .layout_no_wrap(
+                                            header_word,
+                                            egui::FontId::proportional(27.0),
+                                            Color32::WHITE,
+                                        )
+                                        .size()
+                                        .x;
+                                let full = match header_romanized.as_ref() {
+                                    Some(r) => format!("({}) {}", hanja, r),
+                                    None => format!("({})", hanja),
+                                };
+                                let short = format!("({})", hanja);
+                                let fits = |s: &str| {
+                                    ui
+                                        .painter()
+                                        .layout_no_wrap(
+                                            s.to_string(),
+                                            egui::FontId::proportional(14.5),
+                                            Color32::WHITE,
+                                        )
+                                        .size()
+                                        .x
+                                        <= avail
+                                };
+                                let annotation = if fits(&full) {
+                                    Some(full)
+                                } else if fits(&short) {
+                                    Some(short)
+                                } else {
+                                    None
+                                };
+                                if let Some(a) = annotation {
+                                    ui.add(egui::Label::new(
+                                        egui::RichText::new(a).size(14.5).color(tok.text_secondary),
+                                    ));
+                                }
+                            }
                             ui.with_layout(egui::Layout::right_to_left(Align::TOP), |ui| {
                                 let (close_rect, resp) = ui.allocate_exact_size(close_size, Sense::click());
                                 if resp.hovered() {
@@ -576,7 +615,6 @@ impl eframe::App for PopupApp {
                     },
                 );
 
-                // ── 스크롤 영역 ──
                 let content_y = pad_top + header_h;
                 let viewport_h = (self.card_h - pad_top - header_h - pad_bottom).max(40.0);
                 let content_w = text_w - 12.0;
@@ -593,7 +631,6 @@ impl eframe::App for PopupApp {
                         ui.add_space(-self.scroll_y);
 
                         if let Some(cands) = self.candidates.clone() {
-                            // ── 후보 목록 모드 (§5.2) ──
                             ui.add_space(2.0);
                             ui.add(egui::Label::new(
                                 egui::RichText::new("단어를 선택해 보세요").size(14.0).strong().color(tok.text_secondary),
@@ -629,7 +666,6 @@ impl eframe::App for PopupApp {
                                 }
                             });
                         } else if self.entry.notfound {
-                            // ── 단어 없음 ──
                             ui.add_space(4.0);
                             let galley = ui.painter().layout(
                                 "사전에 등록된 항목이 없습니다.".to_string(),
@@ -640,7 +676,6 @@ impl eframe::App for PopupApp {
                             let (rect, _) = ui.allocate_exact_size(Vec2::new(content_w, galley.size().y), Sense::hover());
                             ui.painter().galley(rect.min, galley, tok.text_muted);
                         } else {
-                            // ── 품사 배지 (pill) — 여러 줄 줄바꿈 ──
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing.x = 8.0;
                                 ui.spacing_mut().item_spacing.y = 8.0;
@@ -658,60 +693,104 @@ impl eframe::App for PopupApp {
                                 }
                             });
 
-                            // 헤어라인
                             ui.add_space(14.0);
                             let (line_rect, _) = ui.allocate_exact_size(Vec2::new(content_w, 1.0), Sense::hover());
                             ui.painter().hline(line_rect.x_range(), line_rect.min.y, egui::Stroke::new(1.0, tok.hairline));
 
-                            // 뜻풀이 블록
-                            for (i, meaning) in self.entry.meanings.iter().enumerate() {
+                            if self.entry.meanings.is_empty() {
                                 ui.add_space(16.0);
-                                ui.horizontal(|ui| {
-                                    let (num_rect, _) = ui.allocate_exact_size(Vec2::new(18.0, 22.0), Sense::hover());
-                                    let num_galley = ui
-                                        .painter()
-                                        .layout_no_wrap((i + 1).to_string(), egui::FontId::proportional(14.5), tok.accent);
-                                    ui.painter().galley(num_rect.min + Vec2::new(4.0, 1.5), num_galley, tok.accent);
-                                    ui.add_space(2.0);
-                                    let avail_w = ui.available_width();
-                                    let galley = ui.painter().layout(
-                                        meaning.definition.to_string(),
-                                        egui::FontId::proportional(14.5),
-                                        tok.text_meaning,
-                                        avail_w,
-                                    );
-                                    let (rect, _) = ui.allocate_exact_size(Vec2::new(avail_w, galley.size().y), Sense::hover());
-                                    ui.painter().galley(rect.min, galley, tok.text_meaning);
-                                });
+                                let galley = ui.painter().layout(
+                                    "이 항목에는 등록된 한국어 정의가 없습니다.".to_string(),
+                                    egui::FontId::proportional(14.0),
+                                    tok.text_muted,
+                                    content_w,
+                                );
+                                let (rect, _) = ui.allocate_exact_size(Vec2::new(content_w, galley.size().y), Sense::hover());
+                                ui.painter().galley(rect.min, galley, tok.text_muted);
+                            } else {
+                                let visible = if self.expanded {
+                                    self.entry.meanings.len()
+                                } else {
+                                    self.entry.meanings.len().min(MEANING_CAP)
+                                };
+                                for (i, meaning) in self.entry.meanings.iter().take(visible).enumerate() {
+                                    ui.add_space(16.0);
+                                    ui.horizontal(|ui| {
+                                        let (num_rect, _) = ui.allocate_exact_size(Vec2::new(18.0, 22.0), Sense::hover());
+                                        let num_galley = ui
+                                            .painter()
+                                            .layout_no_wrap((i + 1).to_string(), egui::FontId::proportional(14.5), tok.accent);
+                                        ui.painter().galley(num_rect.min + Vec2::new(4.0, 1.5), num_galley, tok.accent);
+                                        ui.add_space(2.0);
+                                        let avail_w = ui.available_width();
+                                        let galley = ui.painter().layout(
+                                            meaning.definition.to_string(),
+                                            egui::FontId::proportional(14.5),
+                                            tok.text_meaning,
+                                            avail_w,
+                                        );
+                                        let (rect, _) = ui.allocate_exact_size(Vec2::new(avail_w, galley.size().y), Sense::hover());
+                                        ui.painter().galley(rect.min, galley, tok.text_meaning);
+                                    });
 
-                                // 예문 블록 (있으면)
-                                if let Some(example) = &meaning.example {
-                                    ui.add_space(8.0);
-                                    let ex_pad = 12.0;
-                                    let galley = ui.painter().layout(
-                                        example.to_string(),
-                                        egui::FontId::proportional(13.0),
-                                        tok.text_secondary,
-                                        content_w - 2.0 * ex_pad - 8.0,
-                                    );
-                                    let block_h = galley.size().y + 2.0 * ex_pad;
-                                    let (ex_rect, _) = ui.allocate_exact_size(Vec2::new(content_w, block_h), Sense::hover());
-                                    ui.painter().rect(ex_rect, 8.0, tok.example_bg, egui::Stroke::NONE, StrokeKind::Middle);
-                                    ui.painter().rect(
-                                        Rect::from_min_size(
-                                            ex_rect.min + Vec2::new(5.0, ex_pad - 3.0),
-                                            Vec2::new(3.0, block_h - 2.0 * (ex_pad - 3.0)),
-                                        ),
-                                        1.5,
-                                        tok.accent_bar,
-                                        egui::Stroke::NONE,
-                                        StrokeKind::Middle,
-                                    );
-                                    ui.painter().galley(ex_rect.min + Vec2::new(ex_pad + 4.0, ex_pad), galley, tok.text_secondary);
+                                    if let Some(example) = &meaning.example {
+                                        ui.add_space(8.0);
+                                        let ex_pad = 12.0;
+                                        let inner_w = content_w - 2.0 * ex_pad - 8.0;
+                                        let galley = ui.painter().layout(
+                                            example.to_string(),
+                                            egui::FontId::proportional(13.0),
+                                            tok.text_secondary,
+                                            inner_w,
+                                        );
+                                        let trans_galley = meaning.example_translation.as_ref().map(|t| {
+                                            ui.painter().layout(
+                                                t.to_string(),
+                                                egui::FontId::proportional(12.5),
+                                                tok.text_muted,
+                                                inner_w,
+                                            )
+                                        });
+                                        let trans_h = trans_galley.as_ref().map(|g| g.size().y + 4.0).unwrap_or(0.0);
+                                        let block_h = galley.size().y + trans_h + 2.0 * ex_pad;
+                                        let (ex_rect, _) = ui.allocate_exact_size(Vec2::new(content_w, block_h), Sense::hover());
+                                        ui.painter().rect(ex_rect, 8.0, tok.example_bg, egui::Stroke::NONE, StrokeKind::Middle);
+                                        ui.painter().rect(
+                                            Rect::from_min_size(
+                                                ex_rect.min + Vec2::new(5.0, ex_pad - 3.0),
+                                                Vec2::new(3.0, block_h - 2.0 * (ex_pad - 3.0)),
+                                            ),
+                                            1.5,
+                                            tok.accent_bar,
+                                            egui::Stroke::NONE,
+                                            StrokeKind::Middle,
+                                        );
+                                        let galley_h = galley.size().y;
+                                        ui.painter().galley(ex_rect.min + Vec2::new(ex_pad + 4.0, ex_pad), galley, tok.text_secondary);
+                                        if let Some(tg) = trans_galley.as_ref() {
+                                            ui.painter().galley(
+                                                ex_rect.min + Vec2::new(ex_pad + 4.0, ex_pad + galley_h + 4.0),
+                                                tg.clone(),
+                                                tok.text_muted,
+                                            );
+                                        }
+                                    }
+                                }
+
+                                if !self.expanded && self.entry.meanings.len() > MEANING_CAP {
+                                    ui.add_space(10.0);
+                                    let more = format!("어의 {}개 더 보기", self.entry.meanings.len() - MEANING_CAP);
+                                    if ui
+                                        .add(egui::Label::new(
+                                            egui::RichText::new(more).size(13.0).color(tok.accent),
+                                        ))
+                                        .clicked()
+                                    {
+                                        expand_clicked = true;
+                                    }
                                 }
                             }
 
-                            // 동의어 (chips) — 여러 줄 줄바꿈. 비어 있으면 섹션 생략 (§5.1)
                             if !self.entry.synonyms.is_empty() {
                                 ui.add_space(20.0);
                                 ui.add(egui::Label::new(
@@ -743,9 +822,45 @@ impl eframe::App for PopupApp {
                                     }
                                 });
                             }
+
+                            if !self.entry.related.is_empty() {
+                                ui.add_space(20.0);
+                                ui.add(egui::Label::new(
+                                    egui::RichText::new("비슷한말").size(12.0).strong().color(tok.text_muted),
+                                ));
+                                ui.add_space(8.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    ui.spacing_mut().item_spacing.y = 6.0;
+                                    for rel in self.entry.related.iter().take(RELATED_CAP) {
+                                        let tsz = ui
+                                            .painter()
+                                            .layout_no_wrap(rel.to_string(), egui::FontId::proportional(13.0), tok.accent)
+                                            .size();
+                                        let (chip_rect, resp) = ui.allocate_exact_size(Vec2::new(tsz.x + 20.0, 26.0), Sense::click());
+                                        let hovered = resp.hovered();
+                                        ui.painter().rect(
+                                            chip_rect, 13.0,
+                                            if hovered { tok.hover_bg } else { tok.chip_bg },
+                                            egui::Stroke::NONE, StrokeKind::Middle,
+                                        );
+                                        let galley = ui
+                                            .painter()
+                                            .layout_no_wrap(rel.to_string(), egui::FontId::proportional(13.0), tok.accent);
+                                        ui.painter().galley(chip_rect.center() - Vec2::new(tsz.x / 2.0, tsz.y / 2.0), galley, tok.accent);
+                                        if resp.clicked() {
+                                            tap = Some(rel.clone());
+                                        }
+                                    }
+                                    if self.entry.related.len() > RELATED_CAP {
+                                        ui.add(egui::Label::new(
+                                            egui::RichText::new("…").size(13.0).color(tok.text_muted),
+                                        ));
+                                    }
+                                });
+                            }
                         }
 
-                        // 푸터: 출처 + 힌트
                         ui.add_space(20.0);
                         let (foot_rect, _) = ui.allocate_exact_size(Vec2::new(content_w, 20.0), Sense::hover());
                         ui.painter().hline(foot_rect.x_range(), foot_rect.min.y, egui::Stroke::new(1.0, tok.hairline));
@@ -766,7 +881,6 @@ impl eframe::App for PopupApp {
                     },
                 );
 
-                // ── 높이 측정 + 한도 캡 → resize ──
                 let full_h = pad_top + header_h + measured_content_h + pad_bottom;
                 let target_card_h = full_h.min(self.card_cap(&ctx));
                 if (target_card_h - self.card_h).abs() > 1.5 {
@@ -779,7 +893,6 @@ impl eframe::App for PopupApp {
                 }
                 self.content_h = measured_content_h;
 
-                // 스크롤 안전 클램프
                 let viewport_h = (self.card_h - pad_top - header_h - pad_bottom).max(0.0);
                 let max_scroll = (self.content_h - viewport_h).max(0.0);
                 self.scroll_y = self.scroll_y.clamp(0.0, max_scroll);
@@ -794,7 +907,6 @@ impl eframe::App for PopupApp {
                     );
                 }
 
-                // ── 스크롤 시각 큐 ──
                 if max_scroll > 0.5 {
                     let thumb_w = 4.0;
                     let thumb_h = (viewport_h * viewport_h / self.content_h).clamp(24.0, viewport_h);
@@ -814,14 +926,17 @@ impl eframe::App for PopupApp {
                     );
                 }
 
-                // 후보/동의어 칩 클릭 처리
                 if let Some(word) = tap {
                     if let Some(cb) = &mut self.callback {
                         self.entry = cb(&word);
                         self.candidates = None;
                         self.title = self.entry.word.clone();
                         self.scroll_y = 0.0;
+                        self.expanded = false;
                     }
+                }
+                if expand_clicked {
+                    self.expanded = true;
                 }
             });
 
@@ -830,7 +945,6 @@ impl eframe::App for PopupApp {
             return;
         }
 
-        // ── 드래그 (논리 좌표 기준) ──
         {
             let mut maybe_new_outer: Option<Pos2> = None;
             ctx.input(|i| {
@@ -875,7 +989,6 @@ impl eframe::App for PopupApp {
     }
 }
 
-// ─────────────────────────── main ───────────────────────────
 
 pub fn run_popup(
     app_name: &str,
@@ -910,7 +1023,6 @@ pub fn run_popup(
             builder.with_any_thread(true);
         }
     }));
-    // 인스턴스 해시 호스트 대기 — 실제 크래시 방지용 with_inner_size만
 
     eframe::run_native(
         app_name,

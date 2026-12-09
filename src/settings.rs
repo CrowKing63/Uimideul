@@ -716,6 +716,6 @@ pub fn run_settings() -> eframe::Result<()> {
             centered: false,
         }) as Box<dyn eframe::App>)
     });
-    let _ = cfg; // 클로저가 cfg를 이동시키고 저장은 on_exit에서 처리
+    let _ = cfg;
     eframe::run_native("의미들", options, app)
 }
