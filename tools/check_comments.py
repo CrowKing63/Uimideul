@@ -135,7 +135,41 @@ def skip_hole_cs(text, i):
     return n
 
 
-def cs_regions(text):
+def rs_try_quote(text, i):
+    ch = text[i]
+    n = len(text)
+    if ch == '"':
+        return consume_dq(text, i, '')
+    if ch == 'r':
+        j = i + 1
+        hashes = 0
+        while j < n and text[j] == '#':
+            hashes += 1
+            j += 1
+        if j < n and text[j] == '"':
+            close = '"' + '#' * hashes
+            k = text.find(close, j + 1)
+            return n if k == -1 else k + len(close)
+        return None
+    if ch == "'":
+        if i + 3 < n and text[i + 1] == '\\' and text[i + 3] == "'":
+            return i + 4
+        if i + 2 < n and text[i + 2] == "'":
+            return i + 3
+        m = re.match(r"'[a-zA-Z_][a-zA-Z0-9_]*", text[i:])
+        if m:
+            return i + m.end()
+        return i + 1
+    return None
+
+
+def rs_regions(text):
+    return cs_regions(text, rs_try_quote)
+
+
+def cs_regions(text, quote_handler=None):
+    if quote_handler is None:
+        quote_handler = try_string_cs
     regions = []
     i = 0
     n = len(text)
@@ -159,7 +193,7 @@ def cs_regions(text):
             regions.append((i, j))
             i = j
             continue
-        new_i = try_string_cs(text, i)
+        new_i = quote_handler(text, i)
         if new_i is not None:
             i = new_i
             continue
@@ -544,7 +578,7 @@ def css_regions(text):
 
 DETECTORS = {
     '.cs': cs_regions,
-    '.rs': cs_regions,
+    '.rs': rs_regions,
     '.xaml': xml_regions,
     '.csproj': xml_regions,
     '.ps1': ps1_regions,
