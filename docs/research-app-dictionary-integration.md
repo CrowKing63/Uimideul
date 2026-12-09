@@ -2,7 +2,7 @@
 
 > **프로젝트**: 의미들 — 로컬 팝업 사전/유의어 앱
 > **작성일**: 2026-12-09
-> **상태**: 조사 완료 + 미결정 확정 (2026-12-09, 사용자 확인) — Phase 1 구현 착수 가능
+> **상태**: Phase 1 이식 구현 완료 (2026-12-09) — 사용자 수동 검증 대기. Phase 2 표시 확장 스펙 전 항목 확정 (2026-12-09) — 구현 대기. 미결정 확정(§7) 반영 완료
 > **관련 문서**: [research-dictionary-sources.md](research-dictionary-sources.md) §5 (스키마·시드), [research-bilingual-corpus.md](research-bilingual-corpus.md) (ko_dict 정제·코퍼스), [design-popup-card.md](design-popup-card.md) (팝업 렌더링)
 
 ## 목차
@@ -193,7 +193,8 @@ prune 빌드 = 동일 스키마 + 소스 필터 행만 복사 + VACUUM (`build_p
 6. **ko_dict.db 폐지 시점** — **결정: Phase 1 단일 전환** (스크립트·CI·README 한 번에 ko_core.db로), 데이터 리포에 구 asset은 롤백용 보존.
 7. **krdict 관계 백필** — **결정: Phase 1 포함** (32,791건, krdict 덤프 재파싱 — 유의어 chip 회귀 방지).
 8. **related '-N' 접미사** — 제안대로 진행: exact 검사 전 접미사 제거, 표시는 원본 유지 (§3.3).
-9. **다중 항목 headword 렌더링 정책** — Phase 2 스펙 항목으로 연기 ('사과' 35 항목·ko 어의 25·예문 131 — 팝업 용량·접기 정책).
+9. **다중 항목 headword 렌더링 정책** — Phase 2 스펙 항목으로 연기 ('사과' 35 항목·ko 어의 25·예문 131 — 팝업 용량·접기 정책). 상세 제안은 [design-popup-card.md §8.1](design-popup-card.md) (2026-12-09 작성). **확정 (2026-12-09, 사용자 확인)**: §8.1 (ii) 채택 — 소스 권위 순서 + 어의 캡 8 + "더 보기" 확장.
+10. **스터브 항목(한국어 어의 없음) 정책** — **Phase 2 이관 확정 (2026-12-09, 사용자 확인)**: ko 어의 0건인 exact hit의 빈 카드 정책(187,439 headword·14.4%)을 Phase 2로 이관 — 카드 내 안내·폴백 강등·한영 정의 표시 후보와 실측(폴백 후보 보유 7,765·한글 포함 92.3%·join 쿼리 0.046ms/call)은 [design-popup-card.md §8.5](design-popup-card.md) 제안에 기록. **정책 확정 (2026-12-09, 사용자 확인)**: §8.5 (ii)+(i) 채택 — 폴백 강등 (전체 게이트) + 카드 내 안내.
 
 ## 8. 검증 계획
 
@@ -205,7 +206,17 @@ prune 빌드 = 동일 스키마 + 소스 필터 행만 복사 + VACUUM (`build_p
 ## 9. 다음 단계
 
 - [x] §7 미결정 확정 (2026-12-09 — A 전체 / 동의어+syn / 단일 전환 / 백필 포함)
-- [ ] Uimideul-data: ko_core.db (전체) asset 업로드 (신규 태그) + README/LICENSE-DATA 갱신
-- [ ] Phase 1 이식 (lookup.rs + real-app.rs + krdict 관계 백필 + 스크립트/CI + README)
-- [ ] Phase 2 표시 확장 스펙 (design-popup-card.md 리비전 — 한자·로마자·역사 예문·관계 섹션·다중 항목 렌더링)
+- [x] Uimideul-data: ko_core.db (전체) asset 업로드 (신규 태그 `data-v2.0.0` — 1,021,407,232 bytes 업로드 확인) + README/LICENSE-DATA 갱신 (2026-12-09)
+- [x] Phase 1 이식 (lookup.rs + real-app.rs + krdict 관계 백필 + 스크립트/CI + README) — 구현 완료, 검증 통과 (2026-12-09, 아래 구현 기록)
+- [x] Phase 2 표시 확장 스펙 (design-popup-card.md 리비전 — 한자·로마자·역사 예문·관계 섹션·다중 항목 렌더링 + §9 구현 기록의 스터브 항목 정책) — **스펙 작성 + 전 항목 확정 (2026-12-09, [design-popup-card.md §8](design-popup-card.md), 권장안 전면 채택)**
+- [ ] Phase 2 구현 (§8 확정 항목 — 8.1 소스 권위 순서 + 어의 캡 / 8.2 한자·로마자 주석 / 8.3 번역 보조 줄 / 8.4 비슷한말 섹션 / 8.5 폴백 강등 + 카드 내 안내 / 8.6 한글 포함 pill 룰)
 - [ ] Phase 3 릴리즈 반영 (전체 DB 번들 — prune 도구는 현행 불요, 용량 경감 대안으로 보존)
+
+### Phase 1 구현 기록 (2026-12-09)
+
+- **lookup.rs**: ko_core 스키마 포팅 완료 — exact_query(headword)·pos(distinct+정규화 맵)·senses(def_lang='ko' 필터)·examples(source_text, 어의당 1건)·relations(entry 레벨, 동의어+syn, '-N' 접미사 제거 후 등록 검사, 표시는 원본). extract_relations 폐지. db_tests 8건 ko_core 스키마로 재작성, 순수 로직 테스트에 POS·접미사 4건 추가 — `cargo test --lib` 30건 통과.
+- **real-app.rs**: resolve_db ko_dict.db → ko_core.db.
+- **krdict 관계 백필** (`tools/backfill_krdict_relations.py`): 덤프 32,791행 → **25,235행 삽입** (차이: krdict 행 없는 headword 390행 폐기 + entry 레벨 중복 제거 7,166행). 타입 매핑: 유의어→동의어 12,031 · 참고어→참고 어휘 8,183 · 작은말→하위어 685 · 큰말→상위어 642 · 반대말/준말/본말/센말/여린말/높임말/낮춤말 원명 통과. target 해석: raw 24,528 · 공백제거 104 · norm 3 · 미해결(norm 형식 저장, 쿼리 시 필터) 600. `PRAGMA quick_check` ok.
+- **스크립트/CI/인스톨러**: fetch-data.ps1·package-portable.ps1·package-msix.ps1·release.yml(UIMIDEUL_DATA_URL data-v2.0.0)·의미들.iss·README·LICENSE-DATA 일괄 ko_core.db 전환. lookup_dict.py ko_core 쿼리로 갱신.
+- **실측 검증** (lookup_dict.py, ko_core.db): 각본 유의어 '극본'(백필 복원) + stdict '극본'·'판각-본' · 가감 '더덜이'(kowikt syn — extract 대체 확인) · 사과를→사과 폴백 · 미등록테스트 NotFound.
+- **발견 — ko 어의 없는 스터브 항목**: distinct headword 1,303,128 중 **187,439 (14.4%)** 가 ko 어의 0건 (kaikki-zhwikt 107,481 · kengdic 71,265 · kaikki 14,626 · jawikt 6,518 등). exact hit이지만 팝업이 빈 카드(단어+pos pill만) 렌더 — 예: '먹었다' (cckedict, pos 'v', ko 어의 0) → ko_dict에서는 먹다 폴백으로 내용이 있었으나 ko_core에서는 빈 카드로 렌더. **정책 결정 (2026-12-09, 사용자 확인): Phase 2 이관** — 카드 내 안내·폴백 강등·한영 정의 표시 후보와 실측은 [design-popup-card.md §8.5](design-popup-card.md) 제안에 기록. POS 약어 통과 표시도 동반 확인: '각본 (n · 명사)', '가감 (n · 명사 · root)' — §7.3대로 raw 표시이나 Phase 2 확정 항목 (§8.6 — 한글 포함 pill 룰).

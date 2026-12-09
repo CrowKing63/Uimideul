@@ -10,7 +10,7 @@ Windows 10/11 · Rust (MSVC 툴체인) 필요.
 cargo build --release --bin 의미들
 ```
 
-- `의미들.exe` — 실 앱 (트레이 아이콘 + 전역 단축키 `Ctrl+Alt+S` 캡처 → 팝업). `data/ko_dict.db`가 exe 옆 `data/`에 있어야 사전 조회가 동작한다.
+- `의미들.exe` — 실 앱 (트레이 아이콘 + 전역 단축키 `Ctrl+Alt+S` 캡처 → 팝업). `data/ko_core.db`가 exe 옆 `data/`에 있어야 사전 조회가 동작한다.
 - `의미들-샘플.exe` — 팝업 디자인 샘플 (더미 데이터)
 - `의미들-설정.exe` — 설정 창 프리뷰 샘플 (더미 데이터)
 
@@ -18,7 +18,7 @@ cargo build --release --bin 의미들
 - 텍스트 선택 → `Ctrl+Alt+S` → 커서 위치에 의미 팝업
 - 트레이 좌클릭/우클릭 메뉴 → 설정 창 (단축키 재설정·테마·위치·글자 크기·자동 시작)
 
-실제 사전 DB(`data/ko_dict.db`)는 NIKL 공식 덤프 정제(`tools/distill_krdict.py`)로 만들어진다. `data/`는 gitignored이며 CI는 `scripts/fetch-data.ps1`(`UIMIDEUL_DATA_URL` 환경 변수)로 받는다. 데이터는 CC BY-SA 2.0 KR로 배포되며 배포물에 출처·라이선스 고지(`LICENSE-DATA.md`)를 함께 넣는다.
+실제 사전 DB(`data/ko_core.db`)는 NIKL 공식 덤프 4종(표준국어대사전·우리말샘·한국어기초사전·우리말어휘역사)과 다국어 코퍼스를 병합해 만들어진다(`tools/merge_nikl_dumps.py`), krdict 덤프의 SenseRelation은 `tools/backfill_krdict_relations.py`로 백필한다. 구 krdict 단일 DB `ko_dict.db`는 `tools/distill_krdict.py`로 만들어지며(롤백용 보존). `data/`는 gitignored이며 CI는 `scripts/fetch-data.ps1`(`UIMIDEUL_DATA_URL` 환경 변수)로 받는다. NIKL 데이터는 CC BY-SA 2.0 KR로 배포되며 배포물에 출처·라이선스 고지(`LICENSE-DATA.md`)를 함께 넣는다.
 
 ## 릴리즈
 
@@ -29,9 +29,9 @@ cargo build --release --bin 의미들
 3. `git push origin main && git push origin vX.Y.Z`
 4. CI가 Release를 자동 생성 — 포터블 ZIP + 설치 프로그램(per-user)을 `dist/`에 빌드해 GitHub Release에 첨부
 
-릴리즈 본문에는 사전 데이터(`data/ko_dict.db`)가 CC BY-SA 2.0 KR로 함께 배포된다는 안내가 포함된다.
+릴리즈 본문에는 사전 데이터(`data/ko_core.db`)의 출처·라이선스 안내가 포함된다.
 
-릴리즈 페이지에는 포터블 ZIP + 설치 프로그램만 올라간다. MSIX 패키지는 **Release에 올리지 않고** Actions 워크플로 artifact로만 남아 Store 제출에만 쓴다 (서명되지 않은 상태, Microsoft가 제출 시 다시 서명). MSIX에는 사전 데이터(`data/ko_dict.db`)가 함께 포함된다 (출처·라이선스 고지 포함).
+릴리즈 페이지에는 포터블 ZIP + 설치 프로그램만 올라간다. MSIX 패키지는 **Release에 올리지 않고** Actions 워크플로 artifact로만 남아 Store 제출에만 쓴다 (서명되지 않은 상태, Microsoft가 제출 시 다시 서명). MSIX에는 사전 데이터(`data/ko_core.db`)가 함께 포함된다 (출처·라이선스 고지 포함).
 
 ## 라이선스
 
@@ -64,7 +64,11 @@ cargo build --release --bin 의미들
 - [x] 트레이 아이콘 + 설정 창 — 좌클릭=설정, 우클릭=메뉴(설정/종료), PeekMessageW 폴링으로 클릭 처리, 멀티 윈도우 자식 프로세스 아키텍처 — 자식 가드 데드락 수정 (2026-11-28, main에 머지됨)
 - [x] 안내 메시지 팝업 — 캡처 실패·팝업 spawn 실패 시 "왜 안 뜨는지"를 동일 카드 디자인 + 3초 자동 사라짐으로 안내 (design-popup-card.md §5.3, `--notice` 자식 프로세스) (2026-11-29, 사용자 확인 3초 자동 사라짐)
 - [x] 조사: 앱 사전 DB 통합 — ko_core.db 이식 (전 수치 실측: 스키마 매핑·POS·관계 어휘·풍요도·번들 크기) ([docs/research-app-dictionary-integration.md](docs/research-app-dictionary-integration.md)) (2026-12-09) — 미결정 확정됨(아래 결정 줄)
-- [x] 결정: ko_core.db 이식 — 번들 = 전체(zip 381 MB, 한영 확장 대비), 동의어 chip = 동의어+syn, ko_dict Phase 1 단일 전환(구 asset 롤백용 보존), krdict 관계 백필(32,791건) 포함 (2026-12-09, 사용자 확인 — [research-app-dictionary-integration.md](docs/research-app-dictionary-integration.md) §7)
+- [x] 결정: ko_core.db 이식 — 번들 = 전체(zip 381 MB, 한영 확장 대비), 동의어 chip = 동의어+syn, ko_dict Phase 1 단일 전환(구 asset 롤백용 보존), krdict 관계 백필(32,791건) 포함 (2026-12-09, 사용자 확인 — [research-app-dictionary-integration.md](research-app-dictionary-integration.md) §7)
+- [x] Phase 1 이식 구현 — lookup.rs ko_core 스키마 포팅(def_lang='ko' 필터·POS 정규화 맵·동의어+syn chip·'-N' 접미사 제거·extract 폐지) + real-app.rs DB 경로 + krdict 관계 백필(덤프 32,791건 중 25,235건 삽입) + 스크립트/CI/인스톨러 단일 전환 + lookup_dict.py ko_core 갱신 (2026-12-09, `cargo test --lib` 30건 통과)
+- [x] 결정: 스터브 항목(한국어 어의 없음) 빈 카드 정책 → Phase 2 이관 (2026-12-09, 사용자 확인 — [design-popup-card.md §8.5](docs/design-popup-card.md) (ii)+(i) 채택: 폴백 강등 (전체 게이트) + 카드 내 안내, 2026-12-09 확정)
+- [x] Phase 2 표시 확장 스펙 작성 — [design-popup-card.md §8](docs/design-popup-card.md) (다중 항목 렌더링·한자·로마자·역사 예문·관계 섹션·스터브 정책·POS 축약 — 전 항목 확정 (2026-12-09, 권장안 전면 채택))
+- [ ] Phase 2 구현 — §8 확정 항목 (8.1 소스 권위 순서 + 어의 캡 / 8.2 한자·로마자 주석 / 8.3 번역 보조 줄 / 8.4 비슷한말 섹션 / 8.5 폴백 강등 + 카드 내 안내 / 8.6 한글 포함 pill 룰)
 
 ## 아키텍처 개요
 
@@ -96,11 +100,13 @@ Uimideul/
 │   ├── assets/tray_icon.rs   # 트레이 아이콘 32px RGBA (gen_tray_icon.py 생성 — 직접 패치 금지)
 │   └── poc-ui.rs             # UIA PoC — 선택 텍스트 캡처 검증용 (구 PoC, 구 코드)
 ├── data/                      # gitignore — 실 덤프·DB (커밋 금지)
-│   └── ko_dict.db            # krdict 시드 DB (1차 조회 소스)
+│   └── ko_core.db            # 통합 사전 DB (1차 조회 소스 — NIKL 4사전 + 다국어 코퍼스)
 ├── tools/
 │   ├── seed_dict.py          # 시드 생성 (stdict/opendict/krdict)
-│   ├── distill_krdict.py     # krdict 공식 전체 덤프 → ko_dict.db 정제
-│   └── lookup_dict.py        # 시드 조회 프로토타입
+│   ├── distill_krdict.py     # krdict 공식 전체 덤프 → ko_dict.db 정제 (롤백용 구 DB)
+│   ├── merge_nikl_dumps.py   # NIKL 공식 덤프 3종 + 다국어 코퍼스 → ko_core.db 병합
+│   ├── backfill_krdict_relations.py # krdict 덤프 SenseRelation → ko_core relations 백필
+│   └── lookup_dict.py        # ko_core.db 조회 프로토타입
 ├── scripts/
 │   └── gen_tray_icon.py      # 트레이 아이콘 RGBA 리터럴 생성기
 └── docs/
@@ -108,7 +114,7 @@ Uimideul/
     ├── research-dictionary-sources.md  # 사전 데이터 소스 + 데이터 계층 조사 문서
     ├── research-synonym-feasibility.md # 유의어 데이터 실현 가능성 조사 문서
     ├── research-morphological-analysis.md # 형태소 분석기 비용 조사 + Phase 1 폴백 명세
-    ├── design-popup-card.md            # 팝업 카드 디자인 명세 (확정)
+    ├── design-popup-card.md            # 팝업 카드 디자인 명세 (확정 — §8 Phase 2 전 항목 확정, 구현 대기)
     ├── design-tray-settings.md         # 트레이·설정 창 디자인 명세 (확정)
     ├── research-bilingual-corpus.md    # 한↔한·한↔영 사전 코퍼스 정제 명세 (완료)
     ├── research-app-dictionary-integration.md # 앱 사전 DB 통합 조사 — ko_core.db 이식 (실측)
