@@ -68,7 +68,7 @@ cargo build --release --bin 의미들
 - [x] Phase 1 이식 구현 — lookup.rs ko_core 스키마 포팅(def_lang='ko' 필터·POS 정규화 맵·동의어+syn chip·'-N' 접미사 제거·extract 폐지) + real-app.rs DB 경로 + krdict 관계 백필(덤프 32,791건 중 25,235건 삽입) + 스크립트/CI/인스톨러 단일 전환 + lookup_dict.py ko_core 갱신 (2026-12-09, `cargo test --lib` 30건 통과)
 - [x] 결정: 스터브 항목(한국어 어의 없음) 빈 카드 정책 → Phase 2 이관 (2026-12-09, 사용자 확인 — [design-popup-card.md §8.5](docs/design-popup-card.md) (ii)+(i) 채택: 폴백 강등 (전체 게이트) + 카드 내 안내, 2026-12-09 확정)
 - [x] Phase 2 표시 확장 스펙 작성 — [design-popup-card.md §8](docs/design-popup-card.md) (다중 항목 렌더링·한자·로마자·역사 예문·관계 섹션·스터브 정책·POS 축약 — 전 항목 확정 (2026-12-09, 권장안 전면 채택))
-- [ ] Phase 2 구현 — §8 확정 항목 (8.1 소스 권위 순서 + 어의 캡 / 8.2 한자·로마자 주석 / 8.3 번역 보조 줄 / 8.4 비슷한말 섹션 / 8.5 폴백 강등 + 카드 내 안내 / 8.6 한글 포함 pill 룰)
+- [x] Phase 2 구현 — §8 확정 항목 전 항목 (8.1 소스 권위 순서 + 어의 캡 / 8.2 한자·로마자 주석 / 8.3 번역 보조 줄 / 8.4 비슷한말 섹션 / 8.5 폴백 강등 + 카드 내 안내 / 8.6 한글 포함 pill 룰) — 커밋 + 사용자 시각 검증 (2026-12-09, `cargo test --lib` 39건 통과, 5모드 데모 스윕 패닉 0)
 
 ## 아키텍처 개요
 
@@ -89,14 +89,20 @@ SQLite 로컬 조회 (1차, ms 단위) ── 미스 ──▶ 웹 API 폴백 (�
 Uimideul/
 ├── README.md
 ├── Cargo.toml
+├── build.rs                  # winresource — exe 아이콘 임베드 (src/assets/app.ico)
+├── .cargo/
+│   └── config.toml           # MSVC 정적 CRT rustflags (릴리즈 빌드 필수)
+├── LICENSE                   # 앱 라이선스
+├── LICENSE-DATA.md           # 데이터 라이선스 고지 (CC BY-SA 2.0 KR) — 릴리즈 본문이 인용
 ├── src/
 │   ├── main.rs               # 팝업 카드 디자인 샘플 (얇은 진입점으로 교체됨)
 │   ├── real-app.rs           # 실 앱 — 트레이 + 핫키 + 설정/팝업 자식 프로세스 (Multi-process)
 │   ├── popup-card.rs         # 팝업 카드 렌더러 (샘플·실앱 공유)
-│   ├── settings.rs           # 설정 창 — config.json(포터블) 로드/저장, 테마·위치·글자 크기·단축키·자동 시작
+│   ├── settings.rs           # 설정 창 — config.json(포터블) 로드/저장, 테마·위치·단축키·자동 시작
 │   ├── lookup.rs             # 사전 조회 라이브러리 (정확/폴백/복합어 분할 + 카드 데이터 변환)
 │   ├── tokens.rs             # 디자인 토큰 (밝음/다크)
 │   ├── settings-sample.rs    # 설정 창 디자인 샘플
+│   ├── assets/app.ico        # exe 아이콘 — build.rs가 winresource로 임베드
 │   ├── assets/tray_icon.rs   # 트레이 아이콘 32px RGBA (gen_tray_icon.py 생성 — 직접 패치 금지)
 │   └── poc-ui.rs             # UIA PoC — 선택 텍스트 캡처 검증용 (구 PoC, 구 코드)
 ├── data/                      # gitignore — 실 덤프·DB (커밋 금지)
@@ -106,15 +112,28 @@ Uimideul/
 │   ├── distill_krdict.py     # krdict 공식 전체 덤프 → ko_dict.db 정제 (롤백용 구 DB)
 │   ├── merge_nikl_dumps.py   # NIKL 공식 덤프 3종 + 다국어 코퍼스 → ko_core.db 병합
 │   ├── backfill_krdict_relations.py # krdict 덤프 SenseRelation → ko_core relations 백필
-│   └── lookup_dict.py        # ko_core.db 조회 프로토타입
+│   ├── lookup_dict.py        # ko_core.db 조회 프로토타입
+│   └── check_comments.py     # 주석 금지 게이트 (pre-commit 훅이 자동 실행)
 ├── scripts/
-│   └── gen_tray_icon.py      # 트레이 아이콘 RGBA 리터럴 생성기
+│   ├── gen_tray_icon.py      # 트레이 아이콘 RGBA 리터럴 생성기
+│   ├── fetch-data.ps1        # CI 데이터 수집 — ko_core.db를 data/로 (UIMIDEUL_DATA_URL)
+│   ├── package-portable.ps1  # 포터블 ZIP 스테이징 + 압축
+│   └── package-msix.ps1      # MSIX 스테이징 + MakeAppx-pack
+├── installer/
+│   └── 의미들.iss             # Inno Setup 설치 프로그램 (CI는 /DAppVersion으로 버전 override)
+├── msix/
+│   ├── AppxManifest.xml      # MSIX 매니페스트 — Store 제출용 (Release 미첨부)
+│   └── Assets/               # MSIX 로고 PNG
+├── .github/
+│   └── workflows/
+│       ├── ci.yml            # main/PR — 빌드 + 테스트
+│       └── release.yml       # 태그 v* — 릴리즈 (포터블 ZIP + Setup exe)
 └── docs/
     ├── research-text-detection.md      # 텍스트 선택 감지 조사 문서
     ├── research-dictionary-sources.md  # 사전 데이터 소스 + 데이터 계층 조사 문서
     ├── research-synonym-feasibility.md # 유의어 데이터 실현 가능성 조사 문서
     ├── research-morphological-analysis.md # 형태소 분석기 비용 조사 + Phase 1 폴백 명세
-    ├── design-popup-card.md            # 팝업 카드 디자인 명세 (확정 — §8 Phase 2 전 항목 확정, 구현 대기)
+    ├── design-popup-card.md            # 팝업 카드 디자인 명세 (확정 — §8 Phase 2 전 항목 구현 완료)
     ├── design-tray-settings.md         # 트레이·설정 창 디자인 명세 (확정)
     ├── research-bilingual-corpus.md    # 한↔한·한↔영 사전 코퍼스 정제 명세 (완료)
     ├── research-app-dictionary-integration.md # 앱 사전 DB 통합 조사 — ko_core.db 이식 (실측)
