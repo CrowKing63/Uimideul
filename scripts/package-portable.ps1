@@ -11,13 +11,13 @@ $out     = Join-Path $root $BuildDir
 New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item (Join-Path $root "target/release/의미들.exe") "$out/의미들.exe" -Force
 
-$dataSrc = Join-Path $root "data/ko_dict.db"
+$dataSrc = Join-Path $root "data/ko_core.db"
 if (-not (Test-Path $dataSrc)) {
-    throw "data/ko_dict.db not found — run scripts/fetch-data.ps1 or place the dataset locally."
+    throw "data/ko_core.db not found — run scripts/fetch-data.ps1 or place the dataset locally."
 }
 $outData = Join-Path $out "data"
 New-Item -ItemType Directory -Force $outData | Out-Null
-Copy-Item $dataSrc (Join-Path $outData "ko_dict.db") -Force
+Copy-Item $dataSrc (Join-Path $outData "ko_core.db") -Force
 
 Copy-Item (Join-Path $root "LICENSE-DATA.md") "$out/LICENSE-DATA.md" -Force
 

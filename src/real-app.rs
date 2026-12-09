@@ -476,13 +476,13 @@ fn resolve_db() -> Option<PathBuf> {
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(parent) = exe.parent() {
-            let candidate = parent.join("data/ko_dict.db");
+            let candidate = parent.join("data/ko_core.db");
             if candidate.exists() {
                 return Some(candidate);
             }
         }
     }
-    let cwd = PathBuf::from("data/ko_dict.db");
+    let cwd = PathBuf::from("data/ko_core.db");
     if cwd.exists() {
         return Some(cwd);
     }

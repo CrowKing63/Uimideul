@@ -22,12 +22,12 @@ $staging = Join-Path $root "dist\msix-staging"
 if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
 New-Item -ItemType Directory -Force $staging | Out-Null
 
-$dataSrc = Join-Path $root "data/ko_dict.db"
+$dataSrc = Join-Path $root "data/ko_core.db"
 if (-not (Test-Path $dataSrc)) {
-    throw "data/ko_dict.db not found — run scripts/fetch-data.ps1 or place the dataset locally."
+    throw "data/ko_core.db not found — run scripts/fetch-data.ps1 or place the dataset locally."
 }
 New-Item -ItemType Directory -Force (Join-Path $staging "data") | Out-Null
-Copy-Item $dataSrc (Join-Path $staging "data\ko_dict.db") -Force
+Copy-Item $dataSrc (Join-Path $staging "data\ko_core.db") -Force
 Copy-Item (Join-Path $root "LICENSE-DATA.md") (Join-Path $staging "LICENSE-DATA.md") -Force
 
 Copy-Item -Path (Join-Path $BuildDir "*") -Destination $staging -Recurse -Force

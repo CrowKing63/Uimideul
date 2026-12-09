@@ -203,6 +203,49 @@ pub fn lookup(conn: &Connection, word: &str) -> LookupOutcome {
 }
 
 
+const POS_LABELS: &[(&str, &str)] = &[
+    ("noun", "명사"),
+    ("verb", "동사"),
+    ("adjective", "형용사"),
+    ("adverb", "부사"),
+    ("determiner", "관형사"),
+    ("pronoun", "대명사"),
+    ("interjection", "감탄사"),
+    ("particle", "조사"),
+    ("ending", "어미"),
+    ("affix", "접사"),
+    ("bound_noun", "의존 명사"),
+    ("numeral", "수사"),
+    ("aux_verb", "보조 동사"),
+    ("aux_adj", "보조 형용사"),
+];
+
+pub fn pos_label(raw: &str) -> Option<String> {
+    if raw.is_empty() || raw == "unknown" {
+        return None;
+    }
+    Some(
+        POS_LABELS
+            .iter()
+            .find(|(en, _)| *en == raw)
+            .map(|(_, ko)| (*ko).to_string())
+            .unwrap_or_else(|| raw.to_string()),
+    )
+}
+
+pub fn strip_relation_suffix(related: &str) -> &str {
+    let bytes = related.as_bytes();
+    let end = bytes.len();
+    let mut digit_start = end;
+    while digit_start > 0 && bytes[digit_start - 1].is_ascii_digit() {
+        digit_start -= 1;
+    }
+    if digit_start == end || digit_start == 0 || bytes[digit_start - 1] != b'-' {
+        return related;
+    }
+    related[..digit_start - 1].trim_end()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MeaningData {
     pub definition: String,
@@ -233,13 +276,15 @@ pub fn fetch_entry(conn: &Connection, word: &str) -> Option<EntryData> {
     let mut pos: Vec<String> = Vec::new();
     {
         let mut stmt = conn
-            .prepare("SELECT DISTINCT part_of_speech FROM entries WHERE headword = ? AND part_of_speech IS NOT NULL AND part_of_speech != ''")
+            .prepare("SELECT DISTINCT pos FROM entries WHERE headword = ? AND pos IS NOT NULL AND pos != ''")
             .ok()?;
         let rows = stmt.query_map([word], |r| r.get::<_, String>(0)).ok()?;
         for row in rows {
             if let Ok(p) = row {
-                if !pos.contains(&p) {
-                    pos.push(p);
+                if let Some(label) = pos_label(&p) {
+                    if !pos.contains(&label) {
+                        pos.push(label);
+                    }
                 }
             }
         }
@@ -248,7 +293,7 @@ pub fn fetch_entry(conn: &Connection, word: &str) -> Option<EntryData> {
     let mut meanings: Vec<MeaningData> = Vec::new();
     {
         let mut stmt = conn
-            .prepare("SELECT s.id, s.definition FROM senses s JOIN entries e ON s.entry_id = e.id WHERE e.headword = ? ORDER BY s.id")
+            .prepare("SELECT s.id, s.definition FROM senses s JOIN entries e ON s.entry_id = e.id WHERE e.headword = ? AND s.def_lang = 'ko' ORDER BY s.id")
             .ok()?;
         let rows = stmt.query_map([word], |r| {
             Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
@@ -257,7 +302,7 @@ pub fn fetch_entry(conn: &Connection, word: &str) -> Option<EntryData> {
             if let Ok((sense_id, definition)) = row {
                 let example: Option<String> = conn
                     .query_row(
-                        "SELECT text FROM sense_examples WHERE sense_id = ? AND text IS NOT NULL AND text != '' LIMIT 1",
+                        "SELECT source_text FROM examples WHERE sense_id = ? AND source_text IS NOT NULL AND source_text != '' LIMIT 1",
                         [sense_id],
                         |r| r.get::<_, String>(0),
                     )
@@ -271,31 +316,21 @@ pub fn fetch_entry(conn: &Connection, word: &str) -> Option<EntryData> {
     let mut synonyms: Vec<String> = Vec::new();
     {
         let mut stmt = conn
-            .prepare("SELECT DISTINCT r.lemma FROM sense_relations r WHERE r.type = '유의어' AND r.sense_id IN (SELECT s.id FROM senses s JOIN entries e ON s.entry_id = e.id WHERE e.headword = ?)")
+            .prepare("SELECT DISTINCT r.related FROM relations r JOIN entries e ON r.entry_id = e.id WHERE e.headword = ? AND r.type IN ('동의어', 'syn') ORDER BY r.related")
             .ok()?;
         let rows = stmt.query_map([word], |r| r.get::<_, String>(0)).ok()?;
         for row in rows {
-            if let Ok(lemma) = row {
-                if lemma != word && !synonyms.contains(&lemma) {
-                    synonyms.push(lemma);
+            if let Ok(related) = row {
+                let check = strip_relation_suffix(&related);
+                if check.is_empty() || check == word || synonyms.contains(&related) {
+                    continue;
+                }
+                if exact_query(conn, check) {
+                    synonyms.push(related);
                 }
             }
         }
     }
-    {
-        let mut stmt = conn
-            .prepare("SELECT lemma FROM extract_relations WHERE headword = ?")
-            .ok()?;
-        let rows = stmt.query_map([word], |r| r.get::<_, String>(0)).ok()?;
-        for row in rows {
-            if let Ok(lemma) = row {
-                if lemma != word && !synonyms.contains(&lemma) {
-                    synonyms.push(lemma);
-                }
-            }
-        }
-    }
-    synonyms.retain(|lemma| exact_query(conn, lemma));
 
     Some(EntryData { word: word.to_string(), pos, meanings, synonyms })
 }
@@ -495,6 +530,37 @@ mod tests {
         assert_eq!(outcome.matched_words(), vec!["먹다".to_string()]);
         assert_eq!(LookupOutcome::NotFound.matched_words(), Vec::<String>::new());
     }
+
+    #[test]
+    fn pos_label_maps_english_full_words() {
+        assert_eq!(pos_label("noun").as_deref(), Some("명사"));
+        assert_eq!(pos_label("aux_adj").as_deref(), Some("보조 형용사"));
+        assert_eq!(pos_label("bound_noun").as_deref(), Some("의존 명사"));
+    }
+
+    #[test]
+    fn pos_label_passes_unknown_tokens_through() {
+        assert_eq!(pos_label("감·명").as_deref(), Some("감·명"));
+        assert_eq!(pos_label("구").as_deref(), Some("구"));
+        assert_eq!(pos_label("n").as_deref(), Some("n"));
+        assert_eq!(pos_label("propn").as_deref(), Some("propn"));
+    }
+
+    #[test]
+    fn pos_label_drops_sentinel_and_empty() {
+        assert_eq!(pos_label("unknown"), None);
+        assert_eq!(pos_label(""), None);
+    }
+
+    #[test]
+    fn strip_relation_suffix_cases() {
+        assert_eq!(strip_relation_suffix("고려-2"), "고려");
+        assert_eq!(strip_relation_suffix("고려-12"), "고려");
+        assert_eq!(strip_relation_suffix("사과"), "사과");
+        assert_eq!(strip_relation_suffix("사과-참외"), "사과-참외");
+        assert_eq!(strip_relation_suffix("-2"), "");
+        assert_eq!(strip_relation_suffix("1459"), "1459");
+    }
 }
 
 #[cfg(all(feature = "db", test))]
@@ -505,16 +571,15 @@ mod db_tests {
     fn test_conn(words: &[&str]) -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(
-            "CREATE TABLE entries (id INTEGER PRIMARY KEY, headword TEXT, part_of_speech TEXT);
-             CREATE TABLE senses (id INTEGER PRIMARY KEY, entry_id INTEGER, sense_no TEXT, definition TEXT);
-             CREATE TABLE sense_examples (sense_id INTEGER, type TEXT, text TEXT);
-             CREATE TABLE sense_relations (sense_id INTEGER, type TEXT, lemma TEXT, homonym_number TEXT);
-             CREATE TABLE extract_relations (headword TEXT, lemma TEXT, sense TEXT, source TEXT);",
+            "CREATE TABLE entries (id INTEGER PRIMARY KEY, headword TEXT NOT NULL, lang TEXT NOT NULL DEFAULT 'ko', romanized TEXT, pos TEXT, hanja TEXT, source TEXT NOT NULL, priority INTEGER DEFAULT 0, notes TEXT, audio_path TEXT, domain TEXT, level TEXT, hidden INTEGER NOT NULL DEFAULT 0, freq_rank INTEGER);
+             CREATE TABLE senses (id INTEGER PRIMARY KEY, entry_id INTEGER NOT NULL, definition TEXT NOT NULL, def_lang TEXT NOT NULL DEFAULT 'en', register TEXT, domain TEXT, tags TEXT);
+             CREATE TABLE examples (id INTEGER PRIMARY KEY, sense_id INTEGER, source_lang TEXT NOT NULL DEFAULT 'ko', source_text TEXT NOT NULL, translation TEXT, transliteration TEXT);
+             CREATE TABLE relations (entry_id INTEGER NOT NULL, related TEXT NOT NULL, type TEXT NOT NULL);",
         )
         .unwrap();
         for (i, w) in words.iter().enumerate() {
             conn.execute(
-                "INSERT INTO entries (id, headword, part_of_speech) VALUES (?, ?, '명사')",
+                "INSERT INTO entries (id, headword, pos, source) VALUES (?, ?, 'noun', 'test')",
                 rusqlite::params![i as i64 + 1, w],
             )
             .unwrap();
@@ -548,24 +613,29 @@ mod db_tests {
 
     #[test]
     fn fetch_entry_collects_meanings_and_synonyms() {
-        let conn = test_conn(&["사과", "배"]);
+        let conn = test_conn(&["사과", "배", "복사과"]);
         conn.execute(
-            "INSERT INTO senses (id, entry_id, sense_no, definition) VALUES (1, 1, '1', '과일의 하나.')",
+            "INSERT INTO senses (id, entry_id, definition, def_lang) VALUES (1, 1, '과일의 하나.', 'ko')",
             [],
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO sense_examples (sense_id, type, text) VALUES (1, '대화', '사과를 먹었다.')",
+            "INSERT INTO senses (id, entry_id, definition, def_lang) VALUES (2, 1, 'apple.', 'en')",
             [],
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO sense_relations (sense_id, type, lemma, homonym_number) VALUES (1, '유의어', '배', '0')",
+            "INSERT INTO examples (sense_id, source_text) VALUES (1, '사과를 먹었다.')",
             [],
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO extract_relations (headword, lemma, sense, source) VALUES ('사과', '배', NULL, 'kaikki-kowikt')",
+            "INSERT INTO relations (entry_id, related, type) VALUES (1, '배', '동의어')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO relations (entry_id, related, type) VALUES (1, '복사과', 'syn')",
             [],
         )
         .unwrap();
@@ -573,19 +643,19 @@ mod db_tests {
         let entry = fetch_entry(&conn, "사과").expect("entry should exist");
         assert_eq!(entry.word, "사과");
         assert_eq!(entry.pos, vec!["명사".to_string()]);
-        assert_eq!(entry.meanings.len(), 1);
+        assert_eq!(entry.meanings.len(), 1, "non-ko senses excluded: {:?}", entry.meanings);
         assert_eq!(entry.meanings[0].definition, "과일의 하나.");
         assert_eq!(entry.meanings[0].example.as_deref(), Some("사과를 먹었다."));
-        assert_eq!(entry.synonyms, vec!["배".to_string()], "dedupe across sources: {:?}", entry.synonyms);
+        assert_eq!(entry.synonyms, vec!["배".to_string(), "복사과".to_string()]);
 
         let conn2 = test_conn(&["사과"]);
         conn2.execute(
-            "INSERT INTO senses (id, entry_id, sense_no, definition) VALUES (1, 1, '1', '과일의 하나.')",
+            "INSERT INTO senses (id, entry_id, definition, def_lang) VALUES (1, 1, '과일의 하나.', 'ko')",
             [],
         )
         .unwrap();
         conn2.execute(
-            "INSERT INTO sense_relations (sense_id, type, lemma, homonym_number) VALUES (1, '유의어', '사과', '0')",
+            "INSERT INTO relations (entry_id, related, type) VALUES (1, '사과', '동의어')",
             [],
         )
         .unwrap();
@@ -596,11 +666,50 @@ mod db_tests {
     #[test]
     fn unregistered_synonym_lemma_is_excluded() {
         let conn = test_conn(&["사과"]);
-        conn.execute("INSERT INTO senses (id, entry_id, sense_no, definition) VALUES (1, 1, '1', '과일의 하나.')", []).unwrap();
-        conn.execute("INSERT INTO sense_relations (sense_id, type, lemma, homonym_number) VALUES (1, '유의어', '미등록어', '0')", []).unwrap();
-        conn.execute("INSERT INTO extract_relations (headword, lemma, sense, source) VALUES ('사과', '미등록어', NULL, 'kaikki-kowikt')", []).unwrap();
+        conn.execute(
+            "INSERT INTO senses (id, entry_id, definition, def_lang) VALUES (1, 1, '과일의 하나.', 'ko')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO relations (entry_id, related, type) VALUES (1, '미등록어', '동의어')",
+            [],
+        )
+        .unwrap();
         let entry = fetch_entry(&conn, "사과").expect("entry should exist");
         assert!(entry.synonyms.is_empty(), "unregistered synonym lemma must be filtered out: {:?}", entry.synonyms);
+    }
+
+    #[test]
+    fn non_chip_relation_types_are_excluded() {
+        let conn = test_conn(&["사과", "비슷한단어"]);
+        conn.execute(
+            "INSERT INTO relations (entry_id, related, type) VALUES (1, '비슷한단어', '비슷한말')",
+            [],
+        )
+        .unwrap();
+        let entry = fetch_entry(&conn, "사과").expect("entry should exist");
+        assert!(entry.synonyms.is_empty(), "비슷한말 is a Phase 2 section, not a chip: {:?}", entry.synonyms);
+    }
+
+    #[test]
+    fn relation_suffix_stripped_for_check_display_kept() {
+        let conn = test_conn(&["사과", "배"]);
+        conn.execute(
+            "INSERT INTO relations (entry_id, related, type) VALUES (1, '배-2', '동의어')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO relations (entry_id, related, type) VALUES (1, '미등록-3', '동의어')",
+            [],
+        )
+        .unwrap();
+        let entry = fetch_entry(&conn, "사과").expect("entry should exist");
+        assert_eq!(entry.synonyms, vec!["배-2".to_string()], "display keeps original, registration check uses the suffix-stripped form");
+
+        let entry_ba = fetch_entry(&conn, "배").expect("entry should exist");
+        assert!(entry_ba.synonyms.is_empty(), "homograph self-reference via suffix excluded: {:?}", entry_ba.synonyms);
     }
 
     #[test]

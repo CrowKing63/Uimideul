@@ -9,7 +9,7 @@
 ; 설계 메모: 이 앱은 config.json을 exe 옆에 읽고 기록하므로 설치 디렉터리는
 ; 사용자 쓰기 가능해야 한다. 따라서 Program Files(관리자) 설치는 하지 않고
 ; per-user 설치({userappdata})를 사용한다. (AltKey의 admin 설치 패턴과 다름)
-; 사전 데이터 data/ko_dict.db는 NIKL 공식 덤프의 파생물이므로 코드와 분리해서 배포한다.
+; 사전 데이터 data/ko_core.db는 NIKL 공식 덤프·다국어 코퍼스의 파생물이므로 코드와 분리해서 배포한다.
 ; CC BY-SA 2.0 KR 귀속 고지(LICENSE-DATA.md)를 설치 디렉터리에 함께 배포한다.
 
 #define AppName       "의미들"

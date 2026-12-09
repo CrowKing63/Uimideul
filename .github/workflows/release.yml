@@ -7,7 +7,7 @@ on:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  UIMIDEUL_DATA_URL: https://github.com/CrowKing63/Uimideul-data/releases/download/data-v1.0.0/ko_dict.db
+  UIMIDEUL_DATA_URL: https://github.com/CrowKing63/Uimideul-data/releases/download/data-v2.0.0/ko_core.db
 
 permissions:
   contents: write
@@ -63,12 +63,13 @@ jobs:
 
             | 패키지 | 설명 |
             |---------|------|
-            | **Uimideul-Setup-${{ github.ref_name }}.exe** | 설치 프로그램 (per-user, 관리자 권한 불필요). %AppData%\의미들에 설치 (config.json·data/ko_dict.db 포함) |
+            | **Uimideul-Setup-${{ github.ref_name }}.exe** | 설치 프로그램 (per-user, 관리자 권한 불필요). %AppData%\의미들에 설치 (config.json·data/ko_core.db 포함) |
             | **Uimideul-Portable-${{ github.ref_name }}.zip** | 포터블 버전. 원하는 위치에 압축 해제 후 `의미들.exe`를 실행하면 됩니다. |
 
-            ### 사전 데이터 (CC BY-SA 2.0 KR)
-            본 릴리즈는 사전 데이터(`data/ko_dict.db`)를 함께 배포합니다 — 국립국어원 한국어기초사전/표준국어대사전/우리말샘 데이터는 CC BY-SA 2.0 KR 라이선스입니다.
-            - 출처: 국립국어원 (https://www.kodict.or.kr)
+            ### 사전 데이터
+            본 릴리즈는 사전 데이터(`data/ko_core.db`, 약 1 GB·230만 항목)를 함께 배포합니다.
+            - NIKL 공식 덤프: 표준국어대사전·우리말샘·한국어기초사전·우리말어휘역사사전 — CC BY-SA 2.0 KR (https://www.kodict.or.kr)
+            - Wiktionary 계열 코퍼스(한국어·중국어·일본어 위키낱말사전 — CC BY-SA) 및 한영 사전 등 다국어 코퍼스
             - 배포물 내 `LICENSE-DATA.md`에 출처/라이선스 고지가 함께 들어 있습니다.
             - 이 앱은 국립국어원과 무관한 개인 개발자가 제작한 앱이며, 국립국어원은 이 앱에 관여하지 않았습니다.
 
