@@ -63,6 +63,8 @@ cargo build --release --bin 의미들
 - [x] Phase 2 실앱 — UIA 선택 캡처 → 실 데이터 조회 → 공유 렌더러(`popup-card.rs`) + 다기능 팝업 (Ctrl+Alt+S/Q) — 실앱 구현 완료·사용자 확인 (2026-11-28). 샘플(`의미들-샘플`)은 얇은 진입점으로 교체. 이후 구현: 트레이 아이콘 + 설정 창(테마/위치/글자 크기/단축키/자동 시작) — 설정 창이 실앱 팝업 위치·테마·글자 크기를 반영하게 됨 (2026-11-28)
 - [x] 트레이 아이콘 + 설정 창 — 좌클릭=설정, 우클릭=메뉴(설정/종료), PeekMessageW 폴링으로 클릭 처리, 멀티 윈도우 자식 프로세스 아키텍처 — 자식 가드 데드락 수정 (2026-11-28, main에 머지됨)
 - [x] 안내 메시지 팝업 — 캡처 실패·팝업 spawn 실패 시 "왜 안 뜨는지"를 동일 카드 디자인 + 3초 자동 사라짐으로 안내 (design-popup-card.md §5.3, `--notice` 자식 프로세스) (2026-11-29, 사용자 확인 3초 자동 사라짐)
+- [x] 조사: 앱 사전 DB 통합 — ko_core.db 이식 (전 수치 실측: 스키마 매핑·POS·관계 어휘·풍요도·번들 크기) ([docs/research-app-dictionary-integration.md](docs/research-app-dictionary-integration.md)) (2026-12-09) — 미결정 확정됨(아래 결정 줄)
+- [x] 결정: ko_core.db 이식 — 번들 = 전체(zip 381 MB, 한영 확장 대비), 동의어 chip = 동의어+syn, ko_dict Phase 1 단일 전환(구 asset 롤백용 보존), krdict 관계 백필(32,791건) 포함 (2026-12-09, 사용자 확인 — [research-app-dictionary-integration.md](docs/research-app-dictionary-integration.md) §7)
 
 ## 아키텍처 개요
 
@@ -109,5 +111,6 @@ Uimideul/
     ├── design-popup-card.md            # 팝업 카드 디자인 명세 (확정)
     ├── design-tray-settings.md         # 트레이·설정 창 디자인 명세 (확정)
     ├── research-bilingual-corpus.md    # 한↔한·한↔영 사전 코퍼스 정제 명세 (완료)
+    ├── research-app-dictionary-integration.md # 앱 사전 DB 통합 조사 — ko_core.db 이식 (실측)
     └── assets/                         # 아이콘 컨셉 및 보드
 ```
