@@ -121,7 +121,14 @@ mod dwm {
         ) -> bool;
     }
 
+    pub const GWL_STYLE: i32 = -16;
     pub const GWL_EXSTYLE: i32 = -20;
+    pub const WS_POPUP: u32 = 0x8000_0000;
+    pub const WS_CAPTION: u32 = 0x00C0_0000;
+    pub const WS_THICKFRAME: u32 = 0x0004_0000;
+    pub const WS_SYSMENU: u32 = 0x0008_0000;
+    pub const WS_MINIMIZEBOX: u32 = 0x0002_0000;
+    pub const WS_MAXIMIZEBOX: u32 = 0x0001_0000;
     pub const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
     pub const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 
@@ -131,7 +138,7 @@ mod dwm {
         pub fn SetWindowLongPtrW(hwnd: *mut c_void, index: i32, new_style: isize) -> isize;
     }
 
-    pub const SWP_RECALC_FRAME: u32 = 0x0217;
+    pub const SWP_RECALC_FRAME: u32 = 0x0237;
 
     pub const NO_SHADOW: DwmMargins = DwmMargins {
         cx_left_window: -1,
@@ -154,6 +161,26 @@ unsafe fn get_async_key_state(vkey: i32) -> bool {
 #[cfg(not(target_os = "windows"))]
 unsafe fn get_async_key_state(_vkey: i32) -> bool {
     false
+}
+
+#[cfg(target_os = "windows")]
+unsafe fn ensure_popup_chrome(hwnd: *mut std::os::raw::c_void) {
+    let exstyle = dwm::GetWindowLongPtrW(hwnd, dwm::GWL_EXSTYLE) as u32;
+    let want_ex = dwm::WS_EX_NOACTIVATE | dwm::WS_EX_TOOLWINDOW;
+    if (exstyle & want_ex) != want_ex {
+        dwm::SetWindowLongPtrW(hwnd, dwm::GWL_EXSTYLE, (exstyle | want_ex) as isize);
+    }
+    let frame_styles = dwm::WS_CAPTION | dwm::WS_THICKFRAME | dwm::WS_SYSMENU
+        | dwm::WS_MINIMIZEBOX | dwm::WS_MAXIMIZEBOX;
+    let style = dwm::GetWindowLongPtrW(hwnd, dwm::GWL_STYLE) as u32;
+    if (style & frame_styles) != 0 {
+        dwm::SetWindowLongPtrW(
+            hwnd,
+            dwm::GWL_STYLE,
+            ((style & !frame_styles) | dwm::WS_POPUP) as isize,
+        );
+        dwm::SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, dwm::SWP_RECALC_FRAME);
+    }
 }
 
 const VK_ESCAPE: i32 = 0x1B;
@@ -237,6 +264,21 @@ impl PopupApp {
                 if let RawWindowHandle::Win32(w) = handle.as_raw() {
                     let hwnd = w.hwnd.get() as *mut std::os::raw::c_void;
                     unsafe {
+                        let frame_styles = dwm::WS_CAPTION | dwm::WS_THICKFRAME | dwm::WS_SYSMENU
+                            | dwm::WS_MINIMIZEBOX | dwm::WS_MAXIMIZEBOX;
+                        let style = dwm::GetWindowLongPtrW(hwnd, dwm::GWL_STYLE) as u32;
+                        dwm::SetWindowLongPtrW(
+                            hwnd,
+                            dwm::GWL_STYLE,
+                            ((style & !frame_styles) | dwm::WS_POPUP) as isize,
+                        );
+                        dwm::SetWindowLongPtrW(
+                            hwnd,
+                            dwm::GWL_EXSTYLE,
+                            (dwm::GetWindowLongPtrW(hwnd, dwm::GWL_EXSTYLE) as u32
+                                | dwm::WS_EX_NOACTIVATE
+                                | dwm::WS_EX_TOOLWINDOW) as isize,
+                        );
                         dwm::DwmExtendFrameIntoClientArea(hwnd, &dwm::NO_SHADOW);
                         let border_none: u32 = 0xFFFF_FFFE;
                         dwm::DwmSetWindowAttribute(
@@ -250,13 +292,6 @@ impl PopupApp {
                             std::ptr::null_mut(),
                             0, 0, 0, 0,
                             dwm::SWP_RECALC_FRAME,
-                        );
-                        dwm::SetWindowLongPtrW(
-                            hwnd,
-                            dwm::GWL_EXSTYLE,
-                            (dwm::GetWindowLongPtrW(hwnd, dwm::GWL_EXSTYLE) as u32
-                                | dwm::WS_EX_NOACTIVATE
-                                | dwm::WS_EX_TOOLWINDOW) as isize,
                         );
                     }
                     hwnd_keep = Some(w.hwnd.get() as isize);
@@ -363,15 +398,7 @@ impl eframe::App for PopupApp {
             #[cfg(target_os = "windows")]
             if let Some(hwnd) = self.hwnd {
                 unsafe {
-                    let cur = dwm::GetWindowLongPtrW(hwnd as *mut std::os::raw::c_void, dwm::GWL_EXSTYLE) as u32;
-                    let want = dwm::WS_EX_NOACTIVATE | dwm::WS_EX_TOOLWINDOW;
-                    if (cur & want) != want {
-                        dwm::SetWindowLongPtrW(
-                            hwnd as *mut std::os::raw::c_void,
-                            dwm::GWL_EXSTYLE,
-                            (cur | want) as isize,
-                        );
-                    }
+                    ensure_popup_chrome(hwnd as *mut std::os::raw::c_void);
                 }
             }
 
@@ -491,15 +518,7 @@ impl eframe::App for PopupApp {
         #[cfg(target_os = "windows")]
         if let Some(hwnd) = self.hwnd {
             unsafe {
-                let cur = dwm::GetWindowLongPtrW(hwnd as *mut std::os::raw::c_void, dwm::GWL_EXSTYLE) as u32;
-                let want = dwm::WS_EX_NOACTIVATE | dwm::WS_EX_TOOLWINDOW;
-                if (cur & want) != want {
-                    dwm::SetWindowLongPtrW(
-                        hwnd as *mut std::os::raw::c_void,
-                        dwm::GWL_EXSTYLE,
-                        (cur | want) as isize,
-                    );
-                }
+                ensure_popup_chrome(hwnd as *mut std::os::raw::c_void);
             }
         }
 
