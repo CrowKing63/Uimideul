@@ -7,9 +7,8 @@
 -->
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
-         xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-         IgnorableNamespaces="uap uap5">
+         IgnorableNamespaces="uap">
   <Identity Name="CrowKing63.Uimideul" Version="0.1.0.0" Publisher="CN=4359A7FD-BCFE-4383-BAF1-A1E18C9DE98A" ProcessorArchitecture="x64" />
 
   <Properties>
@@ -39,15 +38,6 @@
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png"
         BackgroundColor="#7C3AED" />
-      <!-- 시작 프로그램 등록: MSIX 앱은 레지스트리 Run 키를 쓸 수 없다.
-           WindowsApps 폴더 안 파일은 로그인 시(권한 없는 사용자) 실행이 차단되어 자동 실행이
-           조용히 실패한다. windows.startupTask 확장으로 등록하면 작업 관리자/설정 > 앱 >
-           시작 프로그램에 표시되어 사용자가 켜고 끌 수 있다. -->
-      <Extensions>
-        <uap5:Extension Category="windows.startupTask" Executable="의미들.exe" EntryPoint="Windows.FullTrustApplication">
-          <uap5:StartupTask TaskId="Uimideul" Enabled="true" DisplayName="의미들" />
-        </uap5:Extension>
-      </Extensions>
     </Application>
   </Applications>
 </Package>

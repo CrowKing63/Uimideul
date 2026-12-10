@@ -132,60 +132,6 @@ fn make_icon() -> Option<tray_icon::Icon> {
 }
 
 
-#[cfg(target_os = "windows")]
-fn set_auto_start(exe_path: &str, enable: bool) -> Result<()> {
-    use windows::Win32::System::Registry::*;
-    use windows::core::HSTRING;
-    let path: HSTRING = HSTRING::from(
-        "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-    );
-    let mut handle = HKEY::default();
-    let res = unsafe {
-        RegCreateKeyExW(
-            HKEY_CURRENT_USER,
-            &path,
-            Some(0),
-            windows::core::PWSTR::null(),
-            REG_OPTION_NON_VOLATILE,
-            KEY_SET_VALUE,
-            None,
-            &mut handle,
-            None,
-        )
-    };
-    if res.is_err() {
-        return Err(windows::core::Error::from_thread());
-    }
-    let entry_name: windows::core::HSTRING = windows::core::HSTRING::from("의미들");
-    let entry_value: windows::core::HSTRING = windows::core::HSTRING::from(exe_path);
-    if enable {
-        let bytes: Vec<u8> = entry_value.to_string().encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
-        let res2 = unsafe {
-            RegSetValueExW(
-                handle,
-                &entry_name,
-                Some(0),
-                REG_SZ,
-                Some(&bytes),
-            )
-        };
-        if res2.is_err() {
-            let _ = unsafe { RegCloseKey(handle) };
-            return Err(windows::core::Error::from_thread());
-        }
-    } else {
-        let _ = unsafe { RegDeleteValueW(handle, &entry_name) };
-    }
-    let _ = unsafe { RegCloseKey(handle) };
-    Ok(())
-}
-
-#[cfg(not(target_os = "windows"))]
-fn set_auto_start(_exe_path: &str, _enable: bool) -> Result<()> {
-    Ok(())
-}
-
-
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_HOTKEY => {
@@ -717,9 +663,6 @@ fn main() -> Result<()> {
                         }
                         cfg = settings::load_config();
                         register_capture_hotkey(hwnd, &cfg).ok();
-                        if let Ok(exe) = std::env::current_exe() {
-                            set_auto_start(&exe.to_string_lossy(), cfg.auto_start).ok();
-                        }
                     }
                     Ok(None) => { *SETTINGS_CHILD.lock().unwrap() = Some(child); }
                     Err(_) => {}

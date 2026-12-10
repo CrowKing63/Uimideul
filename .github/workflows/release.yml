@@ -75,7 +75,7 @@ jobs:
 
             ### 동작
             - 텍스트 선택 → `Ctrl+Alt+S` → 커서 위치에 의미 팝업
-            - 트레이 아이콘 → 설정 창 (단축키 재설정·테마·위치·자동 시작)
+            - 트레이 아이콘 → 설정 창 (단축키 재설정·테마·위치)
           fail_on_unmatched_files: true
           overwrite: true
         env:

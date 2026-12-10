@@ -7,7 +7,7 @@ use egui::{Align, Color32, Pos2, Sense, Vec2, ViewportCommand};
 
 
 const WINDOW_W: f32 = 400.0;
-const WINDOW_H: f32 = 460.0;
+const WINDOW_H: f32 = 396.0;
 const PAD: f32 = 20.0;
 const ROW_GAP: f32 = 12.0;
 const ROW_H: f32 = 52.0;
@@ -85,7 +85,6 @@ impl PositionSel {
 
 struct SettingsApp {
     theme: ThemeSel,
-    auto_start: bool,
     position: PositionSel,
     hotkey: String,
     recording: bool,
@@ -96,7 +95,6 @@ impl SettingsApp {
     fn new(_cc: &eframe::CreationContext<'_>) -> Self {
         Self {
             theme: ThemeSel::System,
-            auto_start: false,
             position: PositionSel::Center,
             hotkey: "Ctrl+Alt+S".to_string(),
             recording: false,
@@ -307,35 +305,6 @@ fn segmented(
     clicked
 }
 
-fn toggle(ui: &mut egui::Ui, tok: &tokens::Tokens, on: bool, s: f32) -> Option<bool> {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(44.0 * s, 24.0 * s), Sense::click());
-    let bg = if on { tok.accent } else { tok.hairline };
-    ui.painter().rect_filled(rect, 12.0 * s, bg);
-    if resp.hovered() {
-        ui.painter().rect_stroke(
-            rect,
-            12.0 * s,
-            egui::Stroke::new(1.0, tok.border),
-            egui::StrokeKind::Inside,
-        );
-    }
-    let knob_r = 9.0 * s;
-    let knob_x = if on {
-        rect.max.x - 2.0 * s - knob_r
-    } else {
-        rect.min.x + 2.0 * s + knob_r
-    };
-    ui.painter().circle_filled(
-        Pos2::new(knob_x, rect.center().y),
-        knob_r,
-        Color32::WHITE,
-    );
-    if resp.clicked() {
-        return Some(!on);
-    }
-    None
-}
-
 fn hotkey_box(
     ui: &mut egui::Ui,
     tok: &tokens::Tokens,
@@ -491,25 +460,6 @@ impl eframe::App for MainApp {
                             s,
                         ) {
                             self.inner.theme = ThemeSel::from_index(i);
-                        }
-                    },
-                );
-                y += row_h + gap;
-
-                paint_row(
-                    ui,
-                    egui::Rect::from_min_max(
-                        egui::Pos2::new(rect.left(), y),
-                        egui::Pos2::new(rect.right(), y + row_h),
-                    ),
-                    label_w,
-                    "자동 시작",
-                    "로그인 시 의미들 실행",
-                    s,
-                    &tok,
-                    |ctrl_ui| {
-                        if let Some(v) = toggle(ctrl_ui, &tok, self.inner.auto_start, s) {
-                            self.inner.auto_start = v;
                         }
                     },
                 );

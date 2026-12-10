@@ -25,7 +25,6 @@ $config = [ordered]@{
     hotkey_modifiers = 3
     hotkey_vk        = 83
     theme            = "System"
-    auto_start       = $false
     position         = "Center"
 }
 $config | ConvertTo-Json | Out-File -Encoding UTF8 "$out/config.json"

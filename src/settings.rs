@@ -29,7 +29,6 @@ pub struct Config {
     pub hotkey_modifiers: u32,
     pub hotkey_vk: u32,
     pub theme: ThemeChoice,
-    pub auto_start: bool,
     pub position: PositionChoice,
 }
 
@@ -39,7 +38,6 @@ impl Default for Config {
             hotkey_modifiers: 0x0002 | 0x0001,
             hotkey_vk: 0x53,
             theme: ThemeChoice::System,
-            auto_start: false,
             position: PositionChoice::Center,
         }
     }
@@ -373,36 +371,6 @@ fn segmented(
     clicked
 }
 
-fn toggle(ui: &mut egui::Ui, rect: egui::Rect, tok: &tokens::Tokens, on: bool) -> Option<bool> {
-    let w = 44.0;
-    let h = 24.0;
-    let pr = egui::Rect::from_min_size(
-        egui::Pos2::new(rect.right() - w, rect.center().y - h / 2.0),
-        egui::vec2(w, h),
-    );
-    let resp = ui.interact(pr, ui.id().with("toggle"), egui::Sense::click());
-    let bg = if on { tok.accent } else { tok.hairline };
-    ui.painter().rect_filled(pr, 12.0, bg);
-    if resp.hovered() {
-        ui.painter().rect_stroke(pr, 12.0, egui::Stroke::new(1.0, tok.border), egui::StrokeKind::Inside);
-    }
-    let knob_r = 9.0;
-    let knob_x = if on {
-        pr.max.x - 2.0 - knob_r
-    } else {
-        pr.min.x + 2.0 + knob_r
-    };
-    ui.painter().circle_filled(
-        egui::Pos2::new(knob_x, pr.center().y),
-        knob_r,
-        egui::Color32::WHITE,
-    );
-    if resp.clicked() {
-        return Some(!on);
-    }
-    None
-}
-
 fn hotkey_box(ui: &mut egui::Ui, rect: egui::Rect, tok: &tokens::Tokens, app: &mut SettingsApp) {
     let pr = egui::Rect::from_min_size(
         egui::Pos2::new(rect.left(), rect.center().y - 17.0),
@@ -519,7 +487,7 @@ impl eframe::App for MainApp {
         self.inner.capture_hotkey(&ctx);
 
         let tok = tokens::tokens(dark_theme(&self.inner.config));
-        let needed_h = (TOP_PAD + ROW_H * 4.0 + ROW_GAP * 3.0 + FOOTER_GAP + FOOTER_H).ceil() as f32;
+        let needed_h = (TOP_PAD + ROW_H * 3.0 + ROW_GAP * 2.0 + FOOTER_GAP + FOOTER_H).ceil() as f32;
         if (needed_h - self.last_height).abs() > 1.0 {
             self.last_height = needed_h;
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(WINDOW_W, needed_h)));
@@ -579,23 +547,6 @@ impl eframe::App for MainApp {
                                 1 => ThemeChoice::Dark,
                                 _ => ThemeChoice::System,
                             };
-                        }
-                    },
-                );
-                y += ROW_H + ROW_GAP;
-
-                paint_row(
-                    ui,
-                    egui::Rect::from_min_max(
-                        egui::Pos2::new(rect.left() + 20.0, y),
-                        egui::Pos2::new(rect.right() - 20.0, y + ROW_H),
-                    ),
-                    "자동 시작",
-                    "로그인 시 의미들 실행",
-                    &tok,
-                    |ui, ctrl_rect| {
-                        if let Some(v) = toggle(ui, ctrl_rect, &tok, self.inner.config.auto_start) {
-                            self.inner.config.auto_start = v;
                         }
                     },
                 );
@@ -690,7 +641,7 @@ impl eframe::App for MainApp {
 
 pub fn run_settings() -> eframe::Result<()> {
     let cfg = load_config();
-    let initial_h = (TOP_PAD + ROW_H * 4.0 + ROW_GAP * 3.0 + FOOTER_GAP + FOOTER_H).ceil() as f32;
+    let initial_h = (TOP_PAD + ROW_H * 3.0 + ROW_GAP * 2.0 + FOOTER_GAP + FOOTER_H).ceil() as f32;
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("의미들")
