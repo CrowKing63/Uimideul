@@ -12,7 +12,7 @@ const PAD: f32 = 20.0;
 const ROW_GAP: f32 = 12.0;
 const ROW_H: f32 = 52.0;
 const CONTENT_W: f32 = WINDOW_W - 2.0 * PAD;
-const VERSION: &str = "의미들 v0.2.0";
+const VERSION: &str = "의미들 v0.2.1";
 const CONFLICT_COMBO: &str = "Ctrl+Shift+Esc";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
