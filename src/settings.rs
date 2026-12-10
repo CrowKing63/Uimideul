@@ -80,20 +80,27 @@ fn vk_label(vk: u32) -> String {
 pub fn config_path() -> PathBuf {
     #[cfg(target_os = "windows")]
     {
-        use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
-        let mut buf = [0u16; 260];
-        let len = unsafe { GetModuleFileNameW(None, &mut buf) };
-        if len > 0 {
-            let wide: Vec<u16> = buf[..len as usize].to_vec();
-            let s = String::from_utf16(&wide).unwrap_or_default();
-            if let Some(p) = std::path::Path::new(&s).parent() {
-                return p.join("config.json");
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                if !is_msix_install_dir(dir) {
+                    return dir.join("config.json");
+                }
+                if let Ok(local) = std::env::var("LOCALAPPDATA") {
+                    return PathBuf::from(local).join("uimideul").join("config.json");
+                }
             }
         }
     }
     std::env::current_dir()
         .map(|d| d.join("config.json"))
         .unwrap_or_else(|_| PathBuf::from("config.json"))
+}
+
+#[cfg(target_os = "windows")]
+fn is_msix_install_dir(dir: &std::path::Path) -> bool {
+    dir.to_string_lossy()
+        .to_lowercase()
+        .contains("\\windowsapps\\")
 }
 
 pub fn load_config() -> Config {
@@ -106,6 +113,9 @@ pub fn load_config() -> Config {
 
 pub fn save_config(cfg: &Config) -> Result<(), String> {
     let p = config_path();
+    if let Some(parent) = p.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
     let s = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
     std::fs::write(&p, s).map_err(|e| format!("{} 쓰기 실패: {}", p.display(), e))
 }
@@ -669,4 +679,23 @@ pub fn run_settings() -> eframe::Result<()> {
     });
     let _ = cfg;
     eframe::run_native("의미들", options, app)
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use super::is_msix_install_dir;
+    use std::path::Path;
+
+    #[test]
+    fn msix_install_dir_detection() {
+        assert!(is_msix_install_dir(Path::new(
+            r"C:\Program Files\WindowsApps\CrowKing63.Uimideul_1.0.0.0_x64__abc123"
+        )));
+        assert!(!is_msix_install_dir(Path::new(
+            r"C:\Users\test\AppData\Local\Uimideul-portable"
+        )));
+        assert!(!is_msix_install_dir(Path::new(
+            r"C:\Users\test\AppData\Roaming\의미들"
+        )));
+    }
 }
