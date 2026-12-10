@@ -11,6 +11,9 @@ mod settings;
 #[path = "assets/tray_icon.rs"]
 mod tray_icon_asset;
 
+#[path = "clipboard-fallback.rs"]
+mod clipboard_fallback;
+
 use popup_card::{
     run_popup, CARD_H_FALLBACK, CARD_W, Entry, Meaning, PopupPosition,
 };
@@ -300,8 +303,26 @@ fn capture_text() -> std::result::Result<(String, HWND), String> {
         log("캡처: 후보 선택만 공백 포함이었음");
         return Err("선택은 한 단어여야 합니다. 공백이 포함된 선택은 조회하지 않습니다.".to_string());
     }
-    log("캡처: 모든 후보가 실패");
-    Err("이 화면에서는 선택 텍스트를 읽을 수 없습니다. 텍스트가 있는 앱에서 다시 시도해 주세요.".to_string())
+    log("캡처: UIA 판독 실패 — 클립보드 폴백");
+    match clipboard_fallback::capture_selection() {
+        clipboard_fallback::ClipOutcome::Text(text) => {
+            if !text.is_empty() && !text.chars().any(|c| c.is_whitespace()) {
+                let fg_hwnd = unsafe { GetForegroundWindow() };
+                log(&format!("캡처: 클립보드 폴백 성공 ({}자)", text.chars().count()));
+                return Ok((text, fg_hwnd));
+            }
+            log("캡처: 클립보드 폴백 — 공백 포함 선택");
+            Err("선택은 한 단어여야 합니다. 공백이 포함된 선택은 조회하지 않습니다.".to_string())
+        }
+        clipboard_fallback::ClipOutcome::NoSelection => {
+            log("캡처: 클립보드 폴백 — 선택 없음");
+            Err("선택된 텍스트가 없습니다. 텍스트를 선택한 뒤 단축키를 눌러 주세요.".to_string())
+        }
+        clipboard_fallback::ClipOutcome::Failed => {
+            log("캡처: 클립보드 폴백 실패");
+            Err("이 화면에서는 선택 텍스트를 읽을 수 없습니다. 텍스트가 있는 앱에서 다시 시도해 주세요.".to_string())
+        }
+    }
 }
 
 const POPUP_MARGIN: f32 = 28.0;

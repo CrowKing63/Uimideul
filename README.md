@@ -69,6 +69,7 @@ cargo build --release --bin 의미들
 - [x] 결정: 스터브 항목(한국어 어의 없음) 빈 카드 정책 → Phase 2 이관 (2026-12-09, 사용자 확인 — [design-popup-card.md §8.5](docs/design-popup-card.md) (ii)+(i) 채택: 폴백 강등 (전체 게이트) + 카드 내 안내, 2026-12-09 확정)
 - [x] Phase 2 표시 확장 스펙 작성 — [design-popup-card.md §8](docs/design-popup-card.md) (다중 항목 렌더링·한자·로마자·역사 예문·관계 섹션·스터브 정책·POS 축약 — 전 항목 확정 (2026-12-09, 권장안 전면 채택))
 - [x] Phase 2 구현 — §8 확정 항목 전 항목 (8.1 소스 권위 순서 + 어의 캡 / 8.2 한자·로마자 주석 / 8.3 번역 보조 줄 / 8.4 비슷한말 섹션 / 8.5 폴백 강등 + 카드 내 안내 / 8.6 한글 포함 pill 룰) — 커밋 + 사용자 시각 검증 (2026-12-09, `cargo test --lib` 39건 통과, 5모드 데모 스윕 패닉 0)
+- [ ] 클립보드 폴백 — UIA 판독 실패 시 Ctrl+C 시뮬레이션 (한 단어 · 텍스트만 복원 · 시퀀스 가드 · 터미널 제외) — 구현 완료, 사용자 검증 대기 (2026-12-10, [research-text-detection.md §3.4](docs/research-text-detection.md))
 
 ## 아키텍처 개요
 
