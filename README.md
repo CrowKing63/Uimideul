@@ -35,7 +35,7 @@ cargo build --release --bin 의미들
 
 ## 라이선스
 
-[MIT](LICENSE). 코드는 MIT이며, 사전 데이터(CC BY-SA 2.0 KR)는 출처·라이선스 고지(`LICENSE-DATA.md`)를 함께 배포한다 — [사전 데이터 라이선스 안내](LICENSE-DATA.md) 참조.
+[MIT](LICENSE). 코드는 MIT이며, 사전 데이터(NIKL CC BY-SA 2.0 KR을 포함한 다중 소스 모음)는 출처·라이선스 고지(`LICENSE-DATA.md`)를 함께 배포한다 — [사전 데이터 라이선스 안내](LICENSE-DATA.md) 참조.
 
 ## 상태
 
