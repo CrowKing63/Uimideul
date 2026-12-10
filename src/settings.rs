@@ -689,7 +689,7 @@ mod tests {
     #[test]
     fn msix_install_dir_detection() {
         assert!(is_msix_install_dir(Path::new(
-            r"C:\Program Files\WindowsApps\CrowKing63.Uimideul_1.0.0.0_x64__abc123"
+            r"C:\Program Files\WindowsApps\CrowKing63.4585373DB4D65_bz4khnyqz3t80"
         )));
         assert!(!is_msix_install_dir(Path::new(
             r"C:\Users\test\AppData\Local\Uimideul-portable"

@@ -2,14 +2,16 @@
 <!--
   의미들 MSIX 패키지 매니페스트 (전통 데스크톱 Rust 앱을 패키징)
   - EntryPoint="Windows.FullTrustApplication": Win32 데스크톱 앱이 MSIX 안에서 full-trust로 실행되도록 하는 핵심 속성.
-  - Publisher는 서명 인증서 Subject(CN=CrowKing63)와 일치해야 한다.
+  - Identity Name은 Partner Center 예약명(CrowKing63.4585373DB4D65 — 앱 생성 시 자동 부여된 hex)과 정확히 일치해야 한다.
+    불일치 시 업로드 검증에서 "잘못된 패키지 ID 이름/패밀리 이름" 오류로 거부된다. 스토어 표시 이름(의미들)은 별개이다.
+  - Publisher는 개발자 계정 GUID(CN=4359A7FD-...) — 사람 이름(CN=CrowKing63)을 쓰면 패밀리 이름 불일치로 거부된다.
   - 모든 권한은 필요 (전역 단축키/시스템 트레이/UIA COM 접근 + 로컬 DB 로드) → runFullTrust.
 -->
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap">
-  <Identity Name="CrowKing63.Uimideul" Version="0.1.0.0" Publisher="CN=4359A7FD-BCFE-4383-BAF1-A1E18C9DE98A" ProcessorArchitecture="x64" />
+  <Identity Name="CrowKing63.4585373DB4D65" Version="0.1.0.0" Publisher="CN=4359A7FD-BCFE-4383-BAF1-A1E18C9DE98A" ProcessorArchitecture="x64" />
 
   <Properties>
     <DisplayName>의미들</DisplayName>
