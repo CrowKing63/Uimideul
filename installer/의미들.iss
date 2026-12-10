@@ -1,7 +1,7 @@
 ; 의미들 Inno Setup 설치 스크립트
 ;
 ; [로컬 빌드] cargo build --release --bin "의미들" 후 iscc 실행:
-;   scripts\package-portable.ps1 -Version 0.2.1
+;   scripts\package-portable.ps1 -Version 0.2.2
 ;   iscc installer\의미들.iss
 ;
 ; [CI] release.yml에서 자동 실행 (BuildDir은 CI 퍼블리시 경로와 동일)
@@ -14,9 +14,9 @@
 
 #define AppName       "의미들"
 #define AppOutputName "Uimideul"
-; CI는 /DAppVersion="x.y.z"로 덮어쓴다 (파일을 수정하지 않음). 로컬용 기본값: 0.2.1.
+; CI는 /DAppVersion="x.y.z"로 덮어쓴다 (파일을 수정하지 않음). 로컬용 기본값: 0.2.2.
 #ifndef AppVersion
-  #define AppVersion  "0.2.1"
+  #define AppVersion  "0.2.2"
 #endif
 #define AppPublisher  "CrowKing63"
 #define AppURL        "https://github.com/CrowKing63/Uimideul"
