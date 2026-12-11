@@ -9,10 +9,9 @@ use windows::Win32::System::Threading::{
     PROCESS_NAME_WIN32,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetClassNameW, GetCursorInfo, GetForegroundWindow, GetWindowThreadProcessId,
-    LLMHF_INJECTED, LoadCursorW, MSLLHOOKSTRUCT, PeekMessageW, SetWindowsHookExW,
-    UnhookWindowsHookEx, WindowFromPoint, CURSORINFO, MSG, PM_REMOVE, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WH_MOUSE_LL,
+    CallNextHookEx, GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, LLMHF_INJECTED,
+    MSLLHOOKSTRUCT, PeekMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WindowFromPoint, MSG,
+    PM_REMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WH_MOUSE_LL,
 };
 
 pub const DRAG_THRESHOLD_PX: i32 = 12;
@@ -20,8 +19,6 @@ pub const DEBOUNCE_MS: u64 = 75;
 pub const DOUBLE_CLICK_MS: u64 = 400;
 const DOUBLE_CLICK_DIST_PX2: i32 = 64;
 
-const IDC_IBEAM: usize = 32513;
-const CSR_ACTIVE: u32 = 0x1;
 const HOOK_POLL_INTERVAL_MS: u64 = 10;
 
 #[derive(Clone, Copy, Debug)]
@@ -255,10 +252,6 @@ fn should_emit(cand: SelectionCandidate, excluded: &Arc<RwLock<Vec<String>>>) ->
         crate::log("진단 스킵: own_window");
         return false;
     }
-    if !cursor_is_ibeam() {
-        crate::log("진단 스킵: ibeam 아님");
-        return false;
-    }
     let fg = unsafe { GetForegroundWindow() };
     if fg.0.is_null() {
         crate::log("진단 스킵: fg null");
@@ -282,25 +275,6 @@ fn over_own_window(pt: POINT) -> bool {
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
     }
     pid != 0 && pid == unsafe { GetCurrentProcessId() }
-}
-
-fn cursor_is_ibeam() -> bool {
-    unsafe {
-        let mut ci = CURSORINFO {
-            cbSize: std::mem::size_of::<CURSORINFO>() as u32,
-            ..Default::default()
-        };
-        if GetCursorInfo(&mut ci).is_err() {
-            return false;
-        }
-        if ci.flags.0 & CSR_ACTIVE == 0 {
-            return false;
-        }
-        match LoadCursorW(None, windows::core::PCWSTR(IDC_IBEAM as *const u16)) {
-            Ok(h) => (h.0 as isize) == (ci.hCursor.0 as isize),
-            Err(_) => false,
-        }
-    }
 }
 
 pub fn is_excluded_window(hwnd: HWND, excluded: &[String]) -> bool {
