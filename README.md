@@ -70,7 +70,7 @@ cargo build --release --bin 의미들
 - [x] Phase 2 표시 확장 스펙 작성 — [design-popup-card.md §8](docs/design-popup-card.md) (다중 항목 렌더링·한자·로마자·역사 예문·관계 섹션·스터브 정책·POS 축약 — 전 항목 확정 (2026-12-09, 권장안 전면 채택))
 - [x] Phase 2 구현 — §8 확정 항목 전 항목 (8.1 소스 권위 순서 + 어의 캡 / 8.2 한자·로마자 주석 / 8.3 번역 보조 줄 / 8.4 비슷한말 섹션 / 8.5 폴백 강등 + 카드 내 안내 / 8.6 한글 포함 pill 룰) — 커밋 + 사용자 시각 검증 (2026-12-09, `cargo test --lib` 39건 통과, 5모드 데모 스윕 패닉 0)
 - [ ] 클립보드 폴백 — UIA 판독 실패 시 Ctrl+C 시뮬레이션 (한 단어 · 텍스트만 복원 · 시퀀스 가드 · 터미널 제외) — 구현 완료, 사용자 검증 대기 (2026-12-10, [research-text-detection.md §3.4](docs/research-text-detection.md))
-- [ ] 떠 있는 Explain 버튼 — 전역 WH_MOUSE_LL 훅 기반 떠 있는 버튼 (QMF 방식) — **구현 완료 — 수동 검증 대기 (2026-12-11)** — 기본 off (opt-in, 설정 창 토글) — 상세: [research-text-detection.md §4.5](docs/research-text-detection.md) + [design-popup-card.md §9](docs/design-popup-card.md)
+- [x] 떠 있는 Explain 버튼 — 전역 WH_MOUSE_LL 훅 기반 떠 있는 버튼 (QMF 방식) — **구현 완료 — 수동 검증 통과 (2026-12-11)** — 기본 off (opt-in, 설정 창 토글) — 상세: [research-text-detection.md §4.5](docs/research-text-detection.md) + [design-popup-card.md §9](docs/design-popup-card.md)
 - [x] 결정: 자동 시작 기능 제거 (2026-12-10, MS Store 제출 준비 — HKCU Run 키가 MSIX 패키지에서 차단되고 인앱 토글이 무의미해져 설정 행·토글·Run 키 코드·매니페스트 startupTask 확장까지 완전 제거, [design-tray-settings.md](docs/design-tray-settings.md) "노출하지 않는 것" 참조)
 
 ## 아키텍처 개요

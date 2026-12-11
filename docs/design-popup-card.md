@@ -287,7 +287,7 @@ Phase 1 결정 (a): Phase 2 이관 (2026-12-09, 사용자 확인).
 
 ## 9. 떠 있는 Explain 버튼 — 확정 (2026-12-11)
 
-> **상태**: 구현 완료 — 수동 검증 대기 (2026-12-11). 전역 마우스 훅(WH_MOUSE_LL) 기반 떠 있는 Explain 버튼 — [research-text-detection.md §4.5](research-text-detection.md#45-떠-있는-explain-버튼--설계-확정-2026-12-11) 대응 UI 부분. 2026-11-25 결정(전역 마우스 훅 배제)은 opt-in 옵션으로 확장 — 전역 훅은 버튼 토글이 켜진 경우에만 설치된다.
+> **상태**: 구현 완료 — 수동 검증 통과 (2026-12-11). 전역 마우스 훅(WH_MOUSE_LL) 기반 떠 있는 Explain 버튼 — [research-text-detection.md §4.5](research-text-detection.md#45-떠-있는-explain-버튼--설계-확정-2026-12-11) 대응 UI 부분. 2026-11-25 결정(전역 마우스 훅 배제)은 opt-in 옵션으로 확장 — 전역 훅은 버튼 토글이 켜진 경우에만 설치된다.
 >
 > **Instant Explain(자동 팝업)는 폐기 — 2026-12-11**. 버튼 클릭으로만 조회가 시작된다. 자동 팝업 경로는 만들지 않는다.
 

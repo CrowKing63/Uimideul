@@ -444,7 +444,7 @@ pAutomation->AddAutomationEventHandler(
 
 ### 4.5 떠 있는 Explain 버튼 — 설계 확정 (2026-12-11)
 
-> **상태**: 구현 완료 — 수동 검증 대기. 전역 마우스 훅(WH_MOUSE_LL) 기반 떠 있는 Explain 버튼. 결정 2026-11-25(§4.1, 마우스 훅 배제)를 **opt-in 옵션으로 확장**한다. 수동 검증 게이트 통과 전 커밋하지 않는다. **Instant Explain(자동 팝업)는 폐기 — 2026-12-11 사용자 확정 (초안 반영 중 오기입됐다가 바로잡음).**
+> **상태**: 구현 완료 — 수동 검증 통과 (2026-12-11). 전역 마우스 훅(WH_MOUSE_LL) 기반 떠 있는 Explain 버튼. 결정 2026-11-25(§4.1, 마우스 훅 배제)를 **opt-in 옵션으로 확장**한다. 수동 검증 게이트 통과 전 커밋하지 않는다. **Instant Explain(자동 팝업)는 폐기 — 2026-12-11 사용자 확정 (초안 반영 중 오기입됐다가 바로잡음).**
 
 참고: [Quick Meaning Finder](https://github.com/SidK2003/Quick-Meaning-Finder) (MIT, 2026-12) — Python+Tkinter로 같은 문제를 구현한 사례 — 떠 있는 Explain 버튼을 기본 동작으로 얹은 설계. (QMF의 Instant Explain 자동 팝업 옵션은 레퍼런스에서만 참고 — 의미들에는 채택하지 않는다.)
 
