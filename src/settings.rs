@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
-pub const VERSION: &str = "의미들 v0.2.2";
+pub const VERSION: &str = "의미들 v0.2.3";
 
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]

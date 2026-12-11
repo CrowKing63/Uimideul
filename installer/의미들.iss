@@ -14,9 +14,9 @@
 
 #define AppName       "의미들"
 #define AppOutputName "Uimideul"
-; CI는 /DAppVersion="x.y.z"로 덮어쓴다 (파일을 수정하지 않음). 로컬용 기본값: 0.2.2.
+; CI는 /DAppVersion="x.y.z"로 덮어쓴다 (파일을 수정하지 않음). 로컬용 기본값: 0.2.3.
 #ifndef AppVersion
-  #define AppVersion  "0.2.2"
+  #define AppVersion  "0.2.3"
 #endif
 #define AppPublisher  "CrowKing63"
 #define AppURL        "https://github.com/CrowKing63/Uimideul"
