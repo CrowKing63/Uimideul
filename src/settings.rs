@@ -30,6 +30,27 @@ pub struct Config {
     pub hotkey_vk: u32,
     pub theme: ThemeChoice,
     pub position: PositionChoice,
+    #[serde(default)]
+    pub float_button_enabled: bool,
+    #[serde(default = "default_excluded_processes")]
+    pub excluded_processes: Vec<String>,
+}
+
+fn default_excluded_processes() -> Vec<String> {
+    [
+        "WindowsTerminal.exe",
+        "cmd.exe",
+        "conhost.exe",
+        "powershell.exe",
+        "pwsh.exe",
+        "1Password.exe",
+        "Bitwarden.exe",
+        "KeePass.exe",
+        "KeePassXC.exe",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
 }
 
 impl Default for Config {
@@ -39,6 +60,8 @@ impl Default for Config {
             hotkey_vk: 0x53,
             theme: ThemeChoice::System,
             position: PositionChoice::Center,
+            float_button_enabled: false,
+            excluded_processes: default_excluded_processes(),
         }
     }
 }
@@ -337,6 +360,7 @@ fn segmented(
     tok: &tokens::Tokens,
     options: &[&str],
     current: usize,
+    row_id: &str,
 ) -> Option<usize> {
     let gap = 4.0;
     let n = options.len();
@@ -349,7 +373,7 @@ fn segmented(
             egui::vec2(seg_w, h),
         );
         let selected = i == current;
-        let resp = ui.interact(pr, ui.id().with(("seg", i)), egui::Sense::click());
+        let resp = ui.interact(pr, ui.id().with(("seg", row_id, i)), egui::Sense::click());
         if selected {
             ui.painter().rect_filled(pr, 8.0, tok.chip_bg);
             ui.painter().rect_stroke(
@@ -497,7 +521,7 @@ impl eframe::App for MainApp {
         self.inner.capture_hotkey(&ctx);
 
         let tok = tokens::tokens(dark_theme(&self.inner.config));
-        let needed_h = (TOP_PAD + ROW_H * 3.0 + ROW_GAP * 2.0 + FOOTER_GAP + FOOTER_H).ceil() as f32;
+        let needed_h = (TOP_PAD + ROW_H * 4.0 + ROW_GAP * 3.0 + FOOTER_GAP + FOOTER_H).ceil() as f32;
         if (needed_h - self.last_height).abs() > 1.0 {
             self.last_height = needed_h;
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(WINDOW_W, needed_h)));
@@ -551,7 +575,7 @@ impl eframe::App for MainApp {
                             ThemeChoice::Dark => 1,
                             ThemeChoice::System => 2,
                         };
-                        if let Some(i) = segmented(ui, ctrl_rect, &tok, &["밝음", "어둠", "시스템"], cur) {
+                        if let Some(i) = segmented(ui, ctrl_rect, &tok, &["밝음", "어둠", "시스템"], cur, "theme") {
                             self.inner.config.theme = match i {
                                 0 => ThemeChoice::Light,
                                 1 => ThemeChoice::Dark,
@@ -583,6 +607,7 @@ impl eframe::App for MainApp {
                             ui, ctrl_rect, &tok,
                             &["중앙", "좌상", "우상", "좌하", "우하"],
                             cur,
+                            "position",
                         ) {
                             self.inner.config.position = match i {
                                 1 => PositionChoice::TopLeft,
@@ -591,6 +616,28 @@ impl eframe::App for MainApp {
                                 4 => PositionChoice::BottomRight,
                                 _ => PositionChoice::Center,
                             };
+                        }
+                    },
+                );
+                y += ROW_H + ROW_GAP;
+
+                paint_row(
+                    ui,
+                    egui::Rect::from_min_max(
+                        egui::Pos2::new(rect.left() + 20.0, y),
+                        egui::Pos2::new(rect.right() - 20.0, y + ROW_H),
+                    ),
+                    "빠른 버튼",
+                    "선택 완료 후 버튼으로 조회",
+                    &tok,
+                    |ui, ctrl_rect| {
+                        let cur = if self.inner.config.float_button_enabled {
+                            1
+                        } else {
+                            0
+                        };
+                        if let Some(i) = segmented(ui, ctrl_rect, &tok, &["끄기", "켜기"], cur, "float_button") {
+                            self.inner.config.float_button_enabled = i == 1;
                         }
                     },
                 );
@@ -651,7 +698,7 @@ impl eframe::App for MainApp {
 
 pub fn run_settings() -> eframe::Result<()> {
     let cfg = load_config();
-    let initial_h = (TOP_PAD + ROW_H * 3.0 + ROW_GAP * 2.0 + FOOTER_GAP + FOOTER_H).ceil() as f32;
+    let initial_h = (TOP_PAD + ROW_H * 4.0 + ROW_GAP * 3.0 + FOOTER_GAP + FOOTER_H).ceil() as f32;
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("의미들")
@@ -683,7 +730,7 @@ pub fn run_settings() -> eframe::Result<()> {
 
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
-    use super::is_msix_install_dir;
+    use super::{is_msix_install_dir, Config};
     use std::path::Path;
 
     #[test]
@@ -697,5 +744,31 @@ mod tests {
         assert!(!is_msix_install_dir(Path::new(
             r"C:\Users\test\AppData\Roaming\의미들"
         )));
+    }
+
+    #[test]
+    fn config_default_float_button_off() {
+        let cfg = Config::default();
+        assert!(!cfg.float_button_enabled);
+        assert!(!cfg.excluded_processes.is_empty());
+    }
+
+    #[test]
+    fn config_old_json_missing_new_fields() {
+        let json = r#"{"hotkey_modifiers":3,"hotkey_vk":83,"theme":"System","position":"Center"}"#;
+        let cfg: Config = serde_json::from_str(json).unwrap();
+        assert!(!cfg.float_button_enabled);
+        assert!(!cfg.excluded_processes.is_empty());
+    }
+
+    #[test]
+    fn config_roundtrip_new_fields() {
+        let mut cfg = Config::default();
+        cfg.float_button_enabled = true;
+        cfg.excluded_processes = vec!["Test.exe".to_string()];
+        let json = serde_json::to_string(&cfg).unwrap();
+        let back: Config = serde_json::from_str(&json).unwrap();
+        assert!(back.float_button_enabled);
+        assert_eq!(back.excluded_processes, vec!["Test.exe".to_string()]);
     }
 }

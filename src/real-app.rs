@@ -14,11 +14,19 @@ mod tray_icon_asset;
 #[path = "clipboard-fallback.rs"]
 mod clipboard_fallback;
 
+#[path = "mouse-hook.rs"]
+mod mouse_hook;
+
+#[path = "float-button.rs"]
+mod float_button;
+
+use float_button::{BTN_H, BTN_W};
 use popup_card::{
     run_popup, CARD_H_FALLBACK, CARD_W, Entry, Meaning, PopupPosition,
 };
 use settings::Config;
-use std::sync::Mutex;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex, RwLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(debug_assertions)]
 use std::fs::OpenOptions;
@@ -53,6 +61,8 @@ fn log(_msg: &str) {}
 
 static SETTINGS_CHILD: Mutex<Option<std::process::Child>> = Mutex::new(None);
 static POPUP_CHILD: Mutex<Option<std::process::Child>> = Mutex::new(None);
+static FLOAT_BUTTON_CHILD: Mutex<Option<std::process::Child>> = Mutex::new(None);
+static EXCLUDED_PROCS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 use windows::core::{w, Result, IUnknown};
 use windows::Win32::Foundation::{
@@ -72,12 +82,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOD_NOREPEAT, HOT_KEY_MODIFIERS, GetAsyncKeyState, RegisterHotKey, UnregisterHotKey,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, GetMessageW,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow,
     GetWindowTextW, GetWindowThreadProcessId, PeekMessageW, PostQuitMessage, RegisterClassW,
     TranslateMessage, PM_REMOVE, WM_DESTROY, WM_HOTKEY, MSG, WNDCLASSW, WNDCLASS_STYLES,
     WINDOW_EX_STYLE, WINDOW_STYLE,
 };
-use windows::Win32::UI::HiDpi::GetDpiForSystem;
+use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetDpiForSystem};
 
 static IN_POPUP: AtomicBool = AtomicBool::new(false);
 static CAPTURED: Mutex<Option<CaptureOutcome>> = Mutex::new(None);
@@ -89,6 +99,7 @@ enum CaptureOutcome {
 
 const ID_CAPTURE: i32 = 1;
 const SETTINGS_EXIT_QUIT_CODE: i32 = 42;
+const WM_APP_BUTTON_TRIGGER: u32 = 0x8001;
 
 #[cfg(target_os = "windows")]
 fn register_hotkey(hwnd: HWND, id: i32, modifiers: u32, vk: u32, label: &str) -> Result<()> {
@@ -136,21 +147,19 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
     match msg {
         WM_HOTKEY => {
             let id = wparam.0 as i32;
-            if id == ID_CAPTURE {
-                if !IN_POPUP.load(Ordering::Relaxed) {
-                    match capture_text() {
-                        Ok((text, fg_hwnd)) => {
-                            log(&format!("WM_HOTKEY: 캡처 성공 ({}자)", text.chars().count()));
-                            let fg = fg_hwnd.0 as isize;
-                            *CAPTURED.lock().unwrap() = Some(CaptureOutcome::Popup(text, fg));
-                        }
-                        Err(msg) => {
-                            log(&format!("WM_HOTKEY: 캡처 실패 — {}", msg));
-                            *CAPTURED.lock().unwrap() = Some(CaptureOutcome::Notice(msg));
-                        }
-                    }
+            if id == ID_CAPTURE && !IN_POPUP.load(Ordering::Relaxed) {
+                let fg = unsafe { GetForegroundWindow() };
+                let excluded = EXCLUDED_PROCS.lock().unwrap().clone();
+                if mouse_hook::is_excluded_window(fg, &excluded) {
+                    log("핫키: 제외 앱 — 스킵");
+                } else {
+                    handle_capture_trigger("핫키");
                 }
             }
+            LRESULT(0)
+        }
+        WM_APP_BUTTON_TRIGGER => {
+            handle_capture_trigger("버튼 클릭");
             LRESULT(0)
         }
         WM_DESTROY => {
@@ -158,6 +167,124 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             LRESULT(0)
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+fn handle_capture_trigger(source: &str) {
+    if IN_POPUP.load(Ordering::Relaxed) {
+        return;
+    }
+    match capture_text() {
+        Ok((text, fg_hwnd)) => {
+            log(&format!("{source}: 캡처 성공 ({}자)", text.chars().count()));
+            let fg = fg_hwnd.0 as isize;
+            *CAPTURED.lock().unwrap() = Some(CaptureOutcome::Popup(text, fg));
+        }
+        Err(msg) => {
+            log(&format!("{source}: 캡처 실패 — {}", msg));
+            *CAPTURED.lock().unwrap() = Some(CaptureOutcome::Notice(msg));
+        }
+    }
+}
+
+fn kill_float_button_child() {
+    let taken = FLOAT_BUTTON_CHILD.lock().unwrap().take();
+    if let Some(mut child) = taken {
+        log("떠 있는 버튼 정지");
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+fn sync_excluded(cfg: &Config, arc: &Arc<RwLock<Vec<String>>>) {
+    *EXCLUDED_PROCS.lock().unwrap() = cfg.excluded_processes.clone();
+    if let Ok(mut w) = arc.write() {
+        *w = cfg.excluded_processes.clone();
+    }
+}
+
+fn has_selection() -> bool {
+    let automation: Option<IUIAutomation> = unsafe {
+        CoCreateInstance(&CUIAutomation, None::<&IUnknown>, CLSCTX_INPROC_SERVER).ok()
+    };
+    let Some(automation) = automation else { return true };
+    let Ok(elem) = (unsafe { automation.GetFocusedElement() }) else { return true };
+    let walker = unsafe { automation.ControlViewWalker() }.ok();
+    let mut node = Some(elem);
+    let mut depth = 0u32;
+    while let Some(el) = node {
+        if depth >= 12 { break; }
+        if let Ok(raw) = element_selection_text(&el) {
+            if !raw.trim().is_empty() {
+                return true;
+            }
+        }
+        node = walker
+            .as_ref()
+            .and_then(|w| unsafe { w.GetParentElement(&el).ok() });
+        depth += 1;
+    }
+    false
+}
+
+fn spawn_float_button(cand: &mouse_hook::SelectionCandidate, cfg: &Config) {
+    if !has_selection() {
+        log("떠 있는 버튼: 선택 없음 — 스킵");
+        return;
+    }
+    let fg = unsafe { GetForegroundWindow() };
+    let hmon = unsafe { MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) };
+    let mut mi = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        rcMonitor: RECT::default(),
+        rcWork: RECT::default(),
+        dwFlags: 0,
+    };
+    let ok = unsafe { GetMonitorInfoW(hmon, &mut mi) };
+    if !ok.as_bool() {
+        log("떠 있는 버튼: 모니터 정보 실패 — 스킵");
+        return;
+    }
+    let dpi = {
+        let d = unsafe { GetDpiForWindow(fg) };
+        if d > 0 { d } else { unsafe { GetDpiForSystem() } }
+    };
+    let dpi_scale = dpi as f32 / 96.0;
+    let px = (cand.x as f32 / dpi_scale);
+    let py = (cand.y as f32 / dpi_scale);
+    let mon = mi.rcWork;
+    let btn_w = BTN_W;
+    let btn_h = BTN_H;
+    let gap = 12.0;
+    let cx = px;
+    let mut by = py + gap;
+    if by + btn_h > mon.bottom as f32 - 4.0 {
+        by = (py - btn_h - gap)
+            .max(mon.top as f32 + 4.0);
+    }
+    let mut bx = cx - btn_w / 2.0;
+    let bx_min = mon.left as f32 + 4.0;
+    let bx_max = (mon.right as f32 - btn_w - 4.0).max(bx_min);
+    bx = bx.clamp(bx_min, bx_max);
+
+    kill_float_button_child();
+    let dark = settings::dark_theme(cfg);
+    let x = bx;
+    let y = by;
+    if let Ok(exe) = std::env::current_exe() {
+        log(&format!("떠 있는 버튼 spawn ({x:.0},{y:.0})"));
+        match std::process::Command::new(&exe)
+            .arg("--float-button")
+            .arg(x.to_string())
+            .arg(y.to_string())
+            .arg(if dark { "1" } else { "0" })
+            .spawn()
+        {
+            Ok(child) => {
+                *FLOAT_BUTTON_CHILD.lock().unwrap() = Some(child);
+            }
+            Err(e) => log(&format!("떠 있는 버튼 spawn 실패: {e}")),
+        }
     }
 }
 
@@ -516,6 +643,15 @@ fn main() -> Result<()> {
         log("안내 메시지 종료");
         return Ok(());
     }
+    if args.len() >= 5 && args[1] == "--float-button" {
+        let x = args[2].parse().unwrap_or(0.0);
+        let y = args[3].parse().unwrap_or(0.0);
+        let dark = args[4] == "1";
+        log(format!("자식 모드: --float-button ({x:.0},{y:.0})").as_str());
+        float_button::run_float_button(x, y, dark).ok();
+        log("떠 있는 버튼 종료");
+        return Ok(());
+    }
 
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -553,6 +689,15 @@ fn main() -> Result<()> {
 
         let mut cfg = settings::load_config();
         register_capture_hotkey(hwnd, &cfg)?;
+
+        let excluded_arc: Arc<RwLock<Vec<String>>> = Arc::new(RwLock::new(Vec::new()));
+        sync_excluded(&cfg, &excluded_arc);
+        let (cand_tx, cand_rx) = mpsc::channel::<mouse_hook::SelectionCandidate>();
+        let mut hook = if cfg.float_button_enabled {
+            mouse_hook::MouseHook::start(excluded_arc.clone(), cand_tx.clone())
+        } else {
+            None
+        };
         log("메인 루프 시작 — 트레이 + 핫키 준비 완료");
 
         let mut tray = None;
@@ -663,9 +808,33 @@ fn main() -> Result<()> {
                         }
                         cfg = settings::load_config();
                         register_capture_hotkey(hwnd, &cfg).ok();
+                        sync_excluded(&cfg, &excluded_arc);
+                        if cfg.float_button_enabled {
+                            if hook.is_none() {
+                                hook = mouse_hook::MouseHook::start(excluded_arc.clone(), cand_tx.clone());
+                            }
+                        } else {
+                            hook = None;
+                            kill_float_button_child();
+                        }
                     }
                     Ok(None) => { *SETTINGS_CHILD.lock().unwrap() = Some(child); }
                     Err(_) => {}
+                }
+            }
+
+            let float_child = FLOAT_BUTTON_CHILD.lock().unwrap().take();
+            if let Some(mut child) = float_child {
+                match child.try_wait() {
+                    Ok(Some(_)) => { log("떠 있는 버튼 종료 감지"); }
+                    Ok(None) => { *FLOAT_BUTTON_CHILD.lock().unwrap() = Some(child); }
+                    Err(_) => {}
+                }
+            }
+
+            while let Ok(cand) = cand_rx.try_recv() {
+                if POPUP_CHILD.lock().unwrap().is_none() {
+                    spawn_float_button(&cand, &cfg);
                 }
             }
 
@@ -681,6 +850,7 @@ fn main() -> Result<()> {
             if let Some(outcome) = CAPTURED.lock().unwrap().take() {
                 match outcome {
                     CaptureOutcome::Popup(text, _fg_i) => {
+                        kill_float_button_child();
                         if POPUP_CHILD.lock().unwrap().is_none() {
                             if let Ok(exe) = std::env::current_exe() {
                                 log(&format!("팝업 프로세스 시작 ({}자)", text.chars().count()));
@@ -724,6 +894,8 @@ fn main() -> Result<()> {
             let _ = child.kill();
             let _ = child.wait();
         }
+        kill_float_button_child();
+        drop(hook);
 
         let _ = UnregisterHotKey(Some(hwnd), ID_CAPTURE);
 

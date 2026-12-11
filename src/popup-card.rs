@@ -164,7 +164,35 @@ unsafe fn get_async_key_state(_vkey: i32) -> bool {
 }
 
 #[cfg(target_os = "windows")]
-unsafe fn ensure_popup_chrome(hwnd: *mut std::os::raw::c_void) {
+pub unsafe fn init_window_chrome(hwnd: *mut std::os::raw::c_void) {
+    let frame_styles = dwm::WS_CAPTION | dwm::WS_THICKFRAME | dwm::WS_SYSMENU
+        | dwm::WS_MINIMIZEBOX | dwm::WS_MAXIMIZEBOX;
+    let style = dwm::GetWindowLongPtrW(hwnd, dwm::GWL_STYLE) as u32;
+    dwm::SetWindowLongPtrW(
+        hwnd,
+        dwm::GWL_STYLE,
+        ((style & !frame_styles) | dwm::WS_POPUP) as isize,
+    );
+    dwm::SetWindowLongPtrW(
+        hwnd,
+        dwm::GWL_EXSTYLE,
+        (dwm::GetWindowLongPtrW(hwnd, dwm::GWL_EXSTYLE) as u32
+            | dwm::WS_EX_NOACTIVATE
+            | dwm::WS_EX_TOOLWINDOW) as isize,
+    );
+    dwm::DwmExtendFrameIntoClientArea(hwnd, &dwm::NO_SHADOW);
+    let border_none: u32 = 0xFFFF_FFFE;
+    dwm::DwmSetWindowAttribute(
+        hwnd,
+        34,
+        &border_none as *const _ as *const std::os::raw::c_void,
+        4,
+    );
+    dwm::SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, dwm::SWP_RECALC_FRAME);
+}
+
+#[cfg(target_os = "windows")]
+pub unsafe fn ensure_popup_chrome(hwnd: *mut std::os::raw::c_void) {
     let exstyle = dwm::GetWindowLongPtrW(hwnd, dwm::GWL_EXSTYLE) as u32;
     let want_ex = dwm::WS_EX_NOACTIVATE | dwm::WS_EX_TOOLWINDOW;
     if (exstyle & want_ex) != want_ex {
@@ -262,37 +290,8 @@ impl PopupApp {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
             if let Ok(handle) = cc.window_handle() {
                 if let RawWindowHandle::Win32(w) = handle.as_raw() {
-                    let hwnd = w.hwnd.get() as *mut std::os::raw::c_void;
                     unsafe {
-                        let frame_styles = dwm::WS_CAPTION | dwm::WS_THICKFRAME | dwm::WS_SYSMENU
-                            | dwm::WS_MINIMIZEBOX | dwm::WS_MAXIMIZEBOX;
-                        let style = dwm::GetWindowLongPtrW(hwnd, dwm::GWL_STYLE) as u32;
-                        dwm::SetWindowLongPtrW(
-                            hwnd,
-                            dwm::GWL_STYLE,
-                            ((style & !frame_styles) | dwm::WS_POPUP) as isize,
-                        );
-                        dwm::SetWindowLongPtrW(
-                            hwnd,
-                            dwm::GWL_EXSTYLE,
-                            (dwm::GetWindowLongPtrW(hwnd, dwm::GWL_EXSTYLE) as u32
-                                | dwm::WS_EX_NOACTIVATE
-                                | dwm::WS_EX_TOOLWINDOW) as isize,
-                        );
-                        dwm::DwmExtendFrameIntoClientArea(hwnd, &dwm::NO_SHADOW);
-                        let border_none: u32 = 0xFFFF_FFFE;
-                        dwm::DwmSetWindowAttribute(
-                            hwnd,
-                            34,
-                            &border_none as *const _ as *const std::os::raw::c_void,
-                            4,
-                        );
-                        dwm::SetWindowPos(
-                            hwnd,
-                            std::ptr::null_mut(),
-                            0, 0, 0, 0,
-                            dwm::SWP_RECALC_FRAME,
-                        );
+                        init_window_chrome(w.hwnd.get() as *mut std::os::raw::c_void);
                     }
                     hwnd_keep = Some(w.hwnd.get() as isize);
                 }
