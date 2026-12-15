@@ -6,11 +6,11 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW};
 
 pub const BTN_W: f32 = 44.0;
-pub const BTN_H: f32 = 32.0;
+pub const BTN_H: f32 = 44.0;
 pub const AUTO_HIDE_MS: u64 = 3500;
 
 const BTN_RADIUS: f32 = 12.0;
-const EMOJI_SIZE: f32 = 17.0;
+const BOOK_SCALE: f32 = 0.75;
 const REPLANT_INTERVAL_MS: u64 = 100;
 
 pub struct FloatButtonApp {
@@ -101,20 +101,56 @@ impl eframe::App for FloatButtonApp {
                     egui::Stroke::new(1.0, tok.accent),
                     StrokeKind::Inside,
                 );
-                let emoji_color = if hovered { tok.text_primary } else { tok.accent };
-                let galley = ui.painter().layout_no_wrap(
-                    "💡".to_string(),
-                    egui::FontId::proportional(EMOJI_SIZE),
-                    emoji_color,
-                );
-                ui.painter().galley(
+                let center = pill.center();
+                let map = |vx: f32, vy: f32| {
                     Pos2::new(
-                        pill.center().x - galley.size().x / 2.0,
-                        pill.center().y - galley.size().y / 2.0,
-                    ),
-                    galley,
-                    emoji_color,
-                );
+                        center.x + (vx - 24.0) * BOOK_SCALE,
+                        center.y + (vy - 24.0) * BOOK_SCALE,
+                    )
+                };
+                let left_page: Vec<Pos2> = vec![
+                    map(24.0, 15.0),
+                    map(8.0, 13.5),
+                    map(8.0, 34.0),
+                    map(24.0, 35.0),
+                ];
+                let right_page: Vec<Pos2> = vec![
+                    map(24.0, 15.0),
+                    map(40.0, 13.5),
+                    map(40.0, 34.0),
+                    map(24.0, 35.0),
+                ];
+                let book_stroke = egui::Stroke::new(1.5, tok.accent);
+                let book_fill = if hovered { tok.card_bg } else { tok.chip_bg };
+                let shadow_rgb: (u8, u8, u8) = if self.dark {
+                    (0, 0, 0)
+                } else {
+                    (60, 30, 110)
+                };
+                for &(dy, alpha) in &[(1.2f32, 70u8), (2.4f32, 45u8)] {
+                    let shade = Color32::from_rgba_unmultiplied(
+                        shadow_rgb.0,
+                        shadow_rgb.1,
+                        shadow_rgb.2,
+                        alpha,
+                    );
+                    let left_shadow: Vec<Pos2> =
+                        left_page.iter().map(|p| Pos2::new(p.x, p.y + dy)).collect();
+                    let right_shadow: Vec<Pos2> =
+                        right_page.iter().map(|p| Pos2::new(p.x, p.y + dy)).collect();
+                    ui.painter()
+                        .add(egui::Shape::convex_polygon(left_shadow, shade, egui::Stroke::NONE));
+                    ui.painter()
+                        .add(egui::Shape::convex_polygon(right_shadow, shade, egui::Stroke::NONE));
+                }
+                ui.painter()
+                    .add(egui::Shape::convex_polygon(left_page, book_fill, book_stroke));
+                ui.painter()
+                    .add(egui::Shape::convex_polygon(right_page, book_fill, book_stroke));
+                ui.painter().add(egui::Shape::line(
+                    vec![map(24.0, 15.0), map(24.0, 35.0)],
+                    book_stroke,
+                ));
                 resp.clicked()
             })
             .inner;
